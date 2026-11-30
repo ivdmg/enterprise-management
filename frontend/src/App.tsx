@@ -1,7 +1,8 @@
+import { WorkspacePageHeader, type RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
 import { DataLoading } from '@/components/DataLoading';
 import { FieldBeam } from '@/components/FieldBeam';
-import { Bell, Building2, CircleUserRound, Database, FileStack, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, Truck, Wallet, Workflow, Package, Search, FlaskConical, House, ChevronRight, ChevronDown, ExternalLink, Upload, UsersRound } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Bell, Building2, CircleUserRound, Database, FileStack, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, Truck, Wallet, Workflow, Package, Search, FlaskConical, ChevronRight, ChevronDown, ExternalLink, Upload, UsersRound } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import { AuthPage } from '@/features/auth/AuthPage';
@@ -127,6 +128,7 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
   const [syncMessage, setSyncMessage] = useState('');
   const [sync, setSync] = useState<DriveSyncStatus | null>(null);
   const [showAlerts, setShowAlerts] = useState<'all' | 'penalties' | null>(null);
+  const [alertCount, setAlertCount] = useState(0);
   const [penalties, setPenalties] = useState<number | null>(null);
   const [upload, setUpload] = useState<'file' | 'accounting' | null>(null);
   const [mapping, setMapping] = useState<{ id: string; name: string } | null>(null);
@@ -161,7 +163,7 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
       };
       if (watchEngineers) void Promise.all([
         apiClient.getEngineerDocuments(), import('@/features/dashboard/EngineerDocumentsTab'),
-      ]).then(([data, module]) => update('engineers', module.countPeopleWithMissingDocuments(data.register))).catch(() => {});
+      ]).then(([data, module]) => update('engineers', module.countPeopleWithDocumentAlerts(data.register))).catch(() => {});
       if (watchContracts) void apiClient.getCustomerTenders()
         .then(rows => update('registry', countContractsNeedingAttention(rows))).catch(() => {});
       if (watchProcurement) void Promise.all([
@@ -210,8 +212,16 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
     const refresh = () => apiClient.getDriveSyncStatus().then(data => { if (active) setSync(data); }).catch(() => {});
     apiClient.getAlerts().then(data => {
       const amounts = data.filter(isContractPenalty);
-      if (active) setPenalties(amounts.length ? amounts.reduce((total, alert) => total + alert.calculated_financial_impact, 0) : null);
-    }).catch(() => { if (active) setPenalties(null); });
+      if (active) {
+        setAlertCount(data.length);
+        setPenalties(amounts.length ? amounts.reduce((total, alert) => total + alert.calculated_financial_impact, 0) : null);
+      }
+    }).catch(() => {
+      if (active) {
+        setAlertCount(0);
+        setPenalties(null);
+      }
+    });
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => { active = false; window.clearInterval(timer); };
@@ -295,21 +305,15 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
   const syncLabel = sync?.status === 'syncing' ? 'Идёт импорт' : sync?.status === 'error' ? 'Ошибка импорта' : Number.isFinite(lastSync) ? formatSync.format(lastSync) : 'Google Drive';
   const customerView = hasView && customerViews.includes(activeView) && !(companyBase && activeView === "sources");
 
-  function renderPageHeader(actions?: ReactNode) {
-    return <header className="workspace-heading workspace-pagebar">
-      <div><div className="workspace-eyebrow"><section.icon size={15} /> ENTERPRISE HUB</div><h1>{section.label}</h1><p>{section.description}</p></div>
-      <div className="workspace-pagebar-actions">
-        {actions}
-        <button type="button" className="workspace-icon-button workspace-home-button" aria-label="К обзору" title="К обзору" onClick={() => navigate('summary')}><House size={17} /></button>
-      </div>
-    </header>;
-  }
+  const renderPageHeader: RenderWorkspaceHeader = (actions, toolbar, summary) =>
+    <WorkspacePageHeader title={section.label} icon={<section.icon size={15} />} description={['projects', 'finance', 'procurement', 'dispatch', 'tasks'].includes(activeView) ? undefined : section.description}
+      actions={actions} toolbar={toolbar} summary={summary} onHome={() => navigate('summary')} />;
 
   function renderSection() {
     switch (activeView) {
       case 'engineers': return demoMode ? <p>Реестр доступен в рабочей организации.</p> : canEdit ? <EngineerDocumentsTab refreshAt={sync?.last_synced_at} onHome={() => navigate('summary')} /> : <p>Раздел доступен руководителям организации.</p>;
       case 'projects': return <ProjectsTab renderHeader={renderPageHeader} />;
-      case 'finance': return <FinanceTab />;
+      case 'finance': return <FinanceTab renderHeader={renderPageHeader} />;
       case 'procurement': return <ProcurementTab key={String(procurementDue)} dueOnly={procurementDue} renderHeader={renderPageHeader} />;
       case 'dispatch': return <DispatchTab renderHeader={renderPageHeader} driveLink={demoMode ? undefined : sync?.root_folder_link} />;
       case 'tasks': return <TasksTab renderHeader={renderPageHeader} />;
@@ -343,10 +347,10 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
               <span>{isSyncing ? 'Синхронизация…' : 'Синхронизировать'}</span>
             </button>
           )}
-          {!companyBase && <button className="workspace-icon-button"
+          {!companyBase && <button className="workspace-icon-button workspace-alert-trigger"
             onClick={() => setShowAlerts(current => current === 'all' ? null : 'all')}
-            title="Уведомления" aria-label="Уведомления" aria-controls="workspace-alerts"
-            aria-expanded={showAlerts !== null}><Bell size={18} /></button>}
+            title="Уведомления" aria-label={alertCount ? `Уведомления: ${alertCount}` : "Уведомления"} aria-controls="workspace-alerts"
+            aria-expanded={showAlerts !== null}><Bell size={18} />{alertCount > 0 && <small className="workspace-attention-count" aria-hidden="true">{alertCount > 99 ? "99+" : alertCount}</small>}</button>}
           <button className="workspace-icon-button" onClick={toggle} title={isDark ? 'Светлая тема' : 'Тёмная тема'} aria-label={isDark ? 'Светлая тема' : 'Тёмная тема'}>{isDark ? <Sun size={18} /> : <Moon size={18} />}</button>
           <button className="workspace-profile-trigger" type="button" popoverTarget="workspace-profile" aria-label="Меню профиля" title="Меню профиля">{user?.full_name?.trim().charAt(0) || 'Р'}</button>
           <div id="workspace-profile" popover="auto" className="workspace-profile">
@@ -423,12 +427,12 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
         </nav>
       </aside>
       <main className="workspace-main" data-view={view}>
-        {!hasView ? <p>Раздел недоступен. Выберите доступный раздел в меню.</p> : customerView ? <CustomerTendersTab key={version} view={view as TenderView} onViewChange={navigate} penalties={penalties} onOpenAlerts={() => setShowAlerts('penalties')} onOpenProcurement={() => navigate('procurement', true)} onOpenFinance={() => navigate('finance')} />
+        {!hasView ? <p>Раздел недоступен. Выберите доступный раздел в меню.</p> : customerView ? <CustomerTendersTab key={version} updatedAt={sync?.last_synced_at ?? undefined} view={view as TenderView} onViewChange={navigate} penalties={penalties} onOpenAlerts={() => setShowAlerts('penalties')} onOpenProcurement={() => navigate('procurement', true)} onOpenFinance={() => navigate('finance')} />
           : <>
               {view === 'files' ? renderPageHeader(<>
                 {!demoMode && canEdit && sync?.root_folder_link && <a className="workspace-catalog-button" href={sync.root_folder_link} target="_blank" rel="noreferrer"><ExternalLink size={16} />Папка Google Диска</a>}
                 {canEdit && <button type="button" className="workspace-catalog-button" onClick={() => setUpload('file')}><Upload size={16} />Загрузить файл</button>}
-              </>) : (view === 'settings' || (view === 'engineers' && (demoMode || !canEdit))) && renderPageHeader()}
+              </>) : (view === 'settings' || (view === 'sources' && companyBase) || (view === 'engineers' && (demoMode || !canEdit))) && renderPageHeader()}
               <div key={`${view}-${version}`} className="workspace-module workspace-reveal"><Suspense fallback={<DataLoading />}>{renderSection()}</Suspense></div>
             </>}
       </main>

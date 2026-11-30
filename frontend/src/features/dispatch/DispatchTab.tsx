@@ -1,6 +1,5 @@
-import type { ReactNode } from 'react';
+import { WorkspacePageSearch, type RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
 import { DataLoading } from '@/components/DataLoading';
-import { FieldBeam } from '@/components/FieldBeam';
 import { demoMode } from '@/api/mode';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/Card';
@@ -21,7 +20,6 @@ import {
   HelpCircle,
   FileSpreadsheet,
   ExternalLink,
-  Search,
   Building2,
   RefreshCw,
 } from 'lucide-react';
@@ -191,7 +189,7 @@ function IncidentSummaryModal({ record, onClose, onEdit }: IncidentSummaryModalP
   );
 }
 
-export function DispatchTab({ renderHeader, driveLink }: { renderHeader?: (actions?: ReactNode) => ReactNode; driveLink?: string } = {}) {
+export function DispatchTab({ renderHeader, driveLink }: { renderHeader?: RenderWorkspaceHeader; driveLink?: string } = {}) {
   const [records, setRecords] = useState<DispatchRecordData[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -318,13 +316,22 @@ export function DispatchTab({ renderHeader, driveLink }: { renderHeader?: (actio
 
   return (
     <div className="space-y-4">
-      {renderHeader?.(<>
-        {latestShift && <span className="workspace-catalog-button workspace-page-stat">
-          Смена · {latestShift.slice(0, 10).split('-').reverse().join('.')}
-        </span>}
-        {driveLink && <a className="workspace-catalog-button" href={driveLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />Google Диск</a>}
-        <button type="button" className="workspace-catalog-button" onClick={loadRecords} id="dispatch-refresh-btn"><RefreshCw size={16} />Обновить статус</button>
-      </>)}
+      {renderHeader?.(<button type="button" className="workspace-catalog-button" onClick={loadRecords} id="dispatch-refresh-btn"><RefreshCw size={16} />Обновить статус</button>, {
+        source: driveLink, sourceLabel: "Открыть Google Диск", count: filteredRecords.length,
+        filters: <>
+          <Select ariaLabel="Объект" value={projectFilter} onChange={setProjectFilter} options={[
+            { value: 'all', label: 'Все площадки' }, ...uniqueObjects.map(object => ({ value: object, label: object })),
+          ]} />
+          <Select ariaLabel="Тип ресурса" value={typeFilter} onChange={setTypeFilter} options={[
+            { value: 'all', label: 'Все ресурсы' }, { value: 'machinery', label: 'Спецтехника' }, { value: 'crew', label: 'Бригады' },
+          ]} />
+          <Select ariaLabel="Статус смены" value={statusFilter} onChange={setStatusFilter} options={[
+            { value: 'all', label: 'Все статусы' }, ...(Object.keys(STATUS_CONFIGS) as DispatchStatus[])
+              .map(status => ({ value: status, label: STATUS_CONFIGS[status].label })),
+          ]} />
+        </>,
+        search: <WorkspacePageSearch label="Поиск по сменам" value={searchQuery} onChange={setSearchQuery} />,
+      }, latestShift && <span className="engineer-updated">Смена · {latestShift.slice(0, 10).split('-').reverse().join('.')}</span>)}
       {loadError && <p role="alert">Не удалось загрузить суточный статус.</p>}
       <MonthlyDispatch />
 
@@ -398,101 +405,7 @@ export function DispatchTab({ renderHeader, driveLink }: { renderHeader?: (actio
         </div>
       </div>
 
-      {/* Filters Bar */}
-      <Card padding="sm">
-        <div className="space-y-3">
-          <div className="flex flex-col md:flex-row md:items-center gap-3">
-            {/* Search Input */}
-            <div className="relative flex-1"><FieldBeam><label className="workspace-search-control">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Поиск по технике, бригаде, ответственному или объекту..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--text-main)] focus:outline-none focus:ring-1 focus:ring-slate-900 dark:focus:ring-slate-100 placeholder:text-[var(--text-muted)]"
-              />
-            </label></FieldBeam></div>
 
-            {/* Object Filter Dropdown */}
-            <div className="w-full sm:w-64">
-              <Select
-                value={projectFilter}
-                onChange={setProjectFilter}
-                options={[
-                  { value: 'all', label: 'Все строительные площадки' },
-                  ...uniqueObjects.map((obj) => ({ value: obj, label: obj })),
-                ]}
-                placeholder="Все строительные площадки"
-              />
-            </div>
-          </div>
-
-          {/* Type and Status Filter Pills */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--card-border)]">
-            {/* Resource Type */}
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              <span className="text-[11px] uppercase font-semibold text-[var(--text-muted)] whitespace-nowrap mr-1">
-                Тип:
-              </span>
-              {[
-                { id: 'all', label: 'Все ресурсы' },
-                { id: 'machinery', label: 'Спецтехника', icon: Truck },
-                { id: 'crew', label: 'Бригады', icon: Users },
-              ].map((tf) => (
-                <button
-                  key={tf.id}
-                  onClick={() => setTypeFilter(tf.id)}
-                  className={`px-3 py-1.5 text-xs rounded-xl font-medium transition-colors whitespace-nowrap flex items-center gap-1 cursor-pointer ${
-                    typeFilter === tf.id
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold'
-                      : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)]'
-                  }`}
-                >
-                  {tf.icon && <tf.icon className="h-3 w-3" />}
-                  <span>{tf.label}</span>
-                </button>
-              ))}
-            </div>
-
-            {/* Status Filter */}
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              <span className="text-[11px] uppercase font-semibold text-[var(--text-muted)] whitespace-nowrap mr-1">
-                Статус:
-              </span>
-              <button
-                onClick={() => setStatusFilter('all')}
-                className={`px-3 py-1 text-xs rounded-xl font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  statusFilter === 'all'
-                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold'
-                    : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)]'
-                }`}
-              >
-                Все ({records.length})
-              </button>
-              {(Object.keys(STATUS_CONFIGS) as DispatchStatus[]).map((st) => {
-                const cfg = STATUS_CONFIGS[st];
-                const count = records.filter((r) => r.status === st).length;
-                return (
-                  <button
-                    key={st}
-                    onClick={() => setStatusFilter(st)}
-                    className={`px-3 py-1 text-xs rounded-xl font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-                      statusFilter === st
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold'
-                        : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)]'
-                    }`}
-                  >
-                    <span className={`w-2 h-2 rounded-full ${cfg.dotColor}`} />
-                    <span>{cfg.label}</span>
-                    <span className="text-[10px] opacity-75">({count})</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </Card>
 
 
       {/* Main Checklist / Table */}

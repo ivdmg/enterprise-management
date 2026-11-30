@@ -1,3 +1,4 @@
+import type { RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
 import { DataLoading } from '@/components/DataLoading';
 import { useEffect, useState } from 'react';
 import {
@@ -17,14 +18,14 @@ import { apiClient } from '@/api/client';
 import { formatCurrency, formatCurrencyShort, formatShortDate } from '@/utils/format';
 import type { FinanceData } from '@/types';
 
-export function FinanceTab() {
+export function FinanceTab({ renderHeader }: { renderHeader?: RenderWorkspaceHeader }) {
   const [period, setPeriod] = useState('month');
   return <div className="space-y-4">
-    <header className="workspace-heading workspace-pagebar"><div><div className="workspace-eyebrow">ОПЕРАЦИИ</div><h1>Финансы</h1><p>Движение денег, поступления и расходы.</p></div><div className="workspace-pagebar-actions"><Select ariaLabel="Период финансов" className="workspace-filter" value={period} onChange={setPeriod} options={[
+    {renderHeader?.(undefined, { filters: <Select ariaLabel="Период финансов" className="workspace-filter" value={period} onChange={setPeriod} options={[
       { value: 'month', label: 'Этот месяц' },
       { value: 'quarter', label: 'Последние 90 дней' },
       { value: 'year', label: 'Этот год' },
-    ]} /></div></header>
+    ]} /> })}
     <FinancePeriod key={period} period={period} />
   </div>;
 }

@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { BeamInput } from '@/components/FieldBeam';
+import { WorkspacePageSearch, type RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
 import { DataLoading } from '@/components/DataLoading';
 import { FloatingMenu } from '@/components/FloatingMenu';
-import { BeamInput, FieldBeam } from '@/components/FieldBeam';
 import { useState, useEffect, useMemo, useRef, type FormEvent } from 'react';
 import {
   Flame,
@@ -86,7 +86,7 @@ const WORKFLOW_OPTIONS: { status: TaskWorkflowStatus; label: string }[] = [
   { status: 'approved_closed', label: 'Согласовано / Закрыто' },
 ];
 
-export function TasksTab({ renderHeader }: { renderHeader?: (actions?: ReactNode) => ReactNode } = {}) {
+export function TasksTab({ renderHeader }: { renderHeader?: RenderWorkspaceHeader } = {}) {
   const { activeRole, currentRoleDef } = useRole();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -272,10 +272,19 @@ export function TasksTab({ renderHeader }: { renderHeader?: (actions?: ReactNode
   return (
     <div className="space-y-4" id="tasks-tab-section">
       {taskLoadError && <p className="workspace-warning" role="alert">Не удалось загрузить задачи.</p>}
-      {renderHeader?.(<>
-        <span className="workspace-catalog-button workspace-page-stat">{filteredTasks.length} из {totalCount} задач</span>
-        {(user?.role === 'manager' || user?.role === 'admin') && <button type="button" className="workspace-catalog-button" onClick={() => setCreating(true)}>Новое поручение</button>}
-      </>)}
+      {renderHeader?.((user?.role === 'manager' || user?.role === 'admin') && <button type="button" className="workspace-catalog-button" onClick={() => setCreating(true)}>Новое поручение</button>, {
+        count: filteredTasks.length,
+        filters: <>
+          <Select ariaLabel="Быстрый фильтр задач" value={quickFilter} onChange={value => setQuickFilter(value as QuickFilter)} options={[
+            { value: 'all', label: `Все задачи (${totalCount})` },
+            { value: 'my', label: `Мои задачи · ${currentRoleDef.shortName} (${myCount})` },
+            { value: 'urgent', label: `Горящие (${urgentCount})` },
+            { value: 'accounting', label: `Бухгалтерия (${accountingCount})` },
+          ]} />
+          <Select ariaLabel="Роль исполнителя" options={roleSelectOptions} value={roleFilter} onChange={setRoleFilter} />
+        </>,
+        search: <WorkspacePageSearch label="Поиск по задачам" value={searchQuery} onChange={setSearchQuery} />,
+      }, <span className="engineer-updated">Всего задач · {totalCount}</span>)}
       {creating && <NewTaskModal onClose={() => setCreating(false)} onCreated={task => {
         setTasks(items => [task, ...items]);
         setQuickFilter('all');
@@ -376,117 +385,7 @@ export function TasksTab({ renderHeader }: { renderHeader?: (actions?: ReactNode
         </div>
       )}
 
-      {/* Control Bar: Quick Filter Pills & Custom Role Selector (FE-5.1) */}
-      <Card padding="sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Quick Filter Tabs (White & Gray Bento) */}
-          <div className="md:hidden min-w-0">
-            <Select ariaLabel="Быстрый фильтр задач" value={quickFilter}
-              onChange={value => setQuickFilter(value as QuickFilter)}
-              options={[
-                { value: 'all', label: `Все задачи (${totalCount})` },
-                { value: 'my', label: `Мои задачи · ${currentRoleDef.shortName} (${myCount})` },
-                { value: 'urgent', label: `Горящие (${urgentCount})` },
-                { value: 'accounting', label: `Бухгалтерия (${accountingCount})` },
-              ]} />
-          </div>
-          <div className="hidden md:flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1 lg:pb-0">
-            <button
-              type="button"
-              onClick={() => setQuickFilter('all')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
-                quickFilter === 'all'
-                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-2xs'
-                  : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--card-bg)]'
-              }`}
-              id="filter-all-tasks"
-            >
-              <span>Все задачи</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-black/10 dark:bg-white/20">
-                {totalCount}
-              </span>
-            </button>
 
-            <button
-              type="button"
-              onClick={() => setQuickFilter('my')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
-                quickFilter === 'my'
-                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-2xs'
-                  : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--card-bg)]'
-              }`}
-              id="filter-my-tasks"
-            >
-              <User className="h-3.5 w-3.5" />
-              <span>Мои задачи ({currentRoleDef.shortName})</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-black/10 dark:bg-white/20">
-                {myCount}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setQuickFilter('urgent')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
-                quickFilter === 'urgent'
-                  ? 'bg-rose-600 text-white font-semibold shadow-2xs'
-                  : 'bg-rose-100 text-rose-700 dark:text-rose-400 hover:bg-rose-100'
-              }`}
-              id="filter-urgent-tasks"
-            >
-              <Flame className="h-3.5 w-3.5" />
-              <span>Горящие (&le; 5 дн.)</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-200 dark:bg-rose-900 text-rose-900 dark:text-rose-200">
-                {urgentCount}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setQuickFilter('accounting')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
-                quickFilter === 'accounting'
-                  ? 'bg-amber-600 text-white font-semibold shadow-2xs'
-                  : 'bg-amber-100 text-amber-700 dark:text-amber-400 hover:bg-amber-100'
-              }`}
-              id="filter-accounting-tasks"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              <span>От бухгалтерии</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200">
-                {accountingCount}
-              </span>
-            </button>
-          </div>
-
-          {/* Search Bar & Custom Role Select (FE-5.1) */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            {/* Search input */}
-            <div className="relative flex-1 sm:w-60"><FieldBeam><label className="workspace-search-control">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-muted)] pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Поиск по задачам..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-xs bg-[var(--card-subtle)] border border-[var(--card-border)] rounded-xl text-[var(--text-main)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--card-border)] min-h-[38px]"
-              />
-            </label></FieldBeam></div>
-
-            {/* Custom Styled Role Select Component (FE-5.1) */}
-            <div className="w-full sm:w-56">
-              <Select
-                options={roleSelectOptions}
-                value={roleFilter}
-                onChange={setRoleFilter}
-                size="md"
-                className="w-full"
-                id="tasks-role-filter-select"
-              />
-            </div>
-          </div>
-        </div>
-      </Card>
 
       {/* Task List / Smart Register Table */}
       <Card padding="none" className="workspace-table-card">

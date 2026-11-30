@@ -1,10 +1,10 @@
+import { WorkspacePageHeader, WorkspacePageSearch } from '@/components/WorkspacePageHeader';
 import { Pagination } from '@/components/Pagination';
 import { motion, useReducedMotion } from 'motion/react';
 import { DataLoading } from '@/components/DataLoading';
 import { flattenDrive, useDriveCatalog } from '@/features/files/DriveCatalog';
 import { useAuth } from '@/context/AuthContext';
-import { FieldBeam } from '@/components/FieldBeam';
-import { Activity, ArrowRight, ArrowUpRight, CalendarClock, CircleAlert, Database, FileText, Scale, Search, Workflow } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarClock, CircleAlert, Database, FileStack, FileText, Scale, Workflow } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { apiClient } from '@/api/client';
 import { demoMode } from '@/api/mode';
@@ -27,6 +27,9 @@ const labels = {
   registry: ['Контракты', 'Реестр контрактов, сроки исполнения и контроль документов.'],
   sources: ['Источники данных', 'Подключённые листы и качество импорта.'],
 };
+const priority = (flags: { kind: Filter }[]) =>
+  flags.some(flag => flag.kind === 'critical') ? 0 : flags.length ? 1 : 2;
+
 const filters: Record<Filter, string> = { all: 'Все записи', critical: 'Критические сроки', soon: 'От 4 до 7 дней', review: 'Проверить документы' };
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const syncFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Astrakhan' });
@@ -85,8 +88,9 @@ function SourceLink({ href }: { href: string | null | undefined }) {
   return <a className="workspace-sheet-link" href={href} target="_blank" rel="noreferrer">Открыть Google Таблицу <ArrowUpRight size={16} /></a>;
 }
 
-export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts, onOpenProcurement, onOpenFinance }: {
+export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts, onOpenProcurement, onOpenFinance, updatedAt }: {
   view: TenderView;
+  updatedAt?: string;
   onViewChange: (view: TenderView) => void;
   penalties: number | null;
   onOpenAlerts: () => void;
@@ -143,6 +147,9 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
   const today = Date.parse(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Astrakhan', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()));
   const records = (rows ?? []).map(row => ({ row, flags: signals(row, today) }));
   const count = (kind: Filter) => records.filter(({ flags }) => flags.some(flag => flag.kind === kind)).length;
+  const criticalCount = count('critical');
+  const attentionCount = records.filter(({ flags }) => flags.length > 0).length;
+  const warningCountForFilter = records.filter(({ flags }) => flags.some(flag => flag.kind !== 'critical')).length;
   const source = rows?.find(row => row.link)?.link;
   const syncedAt = Date.parse(sync?.last_synced_at ?? '');
   const registryCount = records.filter(({ row }) => row.registry).length;
@@ -164,10 +171,8 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
     (filter === 'all' || flags.some(flag => flag.kind === filter)) &&
     [row.number, field(row.registry, 9), field(row.registry, 1), field(row.monitoring, 1), field(row.registry, 3), field(row.monitoring, 3)]
       .join(' ').toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')),
-  ).sort((a, b) => filter !== 'all'
-    ? Number(Boolean(b.flags.length)) - Number(Boolean(a.flags.length)) ||
-      (a.flags.find(flag => flag.date)?.date ?? '9999').localeCompare(b.flags.find(flag => flag.date)?.date ?? '9999')
-    : 0);
+  ).sort((a, b) => priority(a.flags) - priority(b.flags) ||
+    (a.flags.find(flag => flag.date)?.date ?? '9999').localeCompare(b.flags.find(flag => flag.date)?.date ?? '9999'));
 
   const pageSize = 12;
   const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
@@ -180,16 +185,25 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
   }
 
   return <div key={view} className="workspace-reveal">
-    {view !== 'summary' && <header className={'workspace-heading workspace-pagebar' + (view === 'registry' ? ' workspace-contract-heading' : '')}>
-      <div><div className="workspace-eyebrow"><span /> УПРАВЛЕНИЕ ТЕНДЕРАМИ</div><h1>{labels[view][0]}</h1><p>{labels[view][1]}</p></div>
-      {view === 'registry' && rows && rows.length > 0 && <div className="workspace-contract-controls">
-        <FieldBeam className="workspace-search-beam"><label className="workspace-search"><Search size={18} /><input aria-label="Поиск по записям" placeholder="Заказчик, город или номер" value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} /></label></FieldBeam>
-        <Select ariaLabel="Фильтр по сигналам" className="workspace-filter" value={filter} options={Object.entries(filters).map(([value, label]) => ({ value, label }))} onChange={value => { setFilter(value as Filter); setFocusedId(null); setPage(0); }} />
-        <p className="workspace-result">Найдено: {filtered.length}</p>
-        <SourceLink href={source} />
-        {focusedId && <button className="workspace-link workspace-contract-reset" onClick={() => openContracts('all')}>Показать весь список</button>}
-      </div>}
-    </header>}
+    {view !== 'summary' && <WorkspacePageHeader title={labels[view][0]} description={view === 'sources' ? labels.sources[1] : undefined}
+      icon={view === 'registry' ? <FileStack size={15} /> : <Database size={15} />}
+      onHome={() => onViewChange('summary')}
+      actions={focusedId && view === 'registry' ? <button className="workspace-link" onClick={() => openContracts('all')}>Показать весь список</button> : undefined}
+      toolbar={{ source: source ?? undefined, updatedAt: sync?.last_synced_at ?? updatedAt,
+        count: view === 'registry' && rows ? filtered.length : undefined,
+        filters: view === 'registry' && rows && <Select ariaLabel="Фильтр по сигналам" className="workspace-filter" value={filter}
+          triggerBadges={[
+            ...(criticalCount ? [{ tone: 'danger' as const, count: criticalCount }] : []),
+            ...(warningCountForFilter ? [{ tone: 'warning' as const, count: warningCountForFilter }] : []),
+          ]}
+          options={(Object.keys(filters) as Filter[]).map(value => {
+            const total = value === 'all' ? attentionCount : count(value);
+            return { value, label: filters[value], badge: total ? { count: total, tone: value === 'critical' ? 'danger' : 'warning' } : undefined };
+          })}
+          onChange={value => { setFilter(value as Filter); setFocusedId(null); setPage(0); }} />,
+        search: view === 'registry' && rows && <WorkspacePageSearch label="Поиск по записям" placeholder="Заказчик, город или номер"
+          value={search} onChange={value => { setSearch(value); setPage(0); }} />,
+      }} />}
 
     {error ? <div className="workspace-panel" role="alert">{error} <button className="workspace-link" onClick={() => { setError(''); setRequest(value => value + 1); }}>Повторить</button></div>
       : rows === null ? <DataLoading className="workspace-panel" />
@@ -282,7 +296,7 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
             const city = field(row.registry, 3) || field(row.monitoring, 3);
             const deadline = dateValue(field(row.registry, 18));
             const workNotes = [4, 11, 18].map(index => field(row.monitoring, index)).filter(Boolean);
-            return <article className="workspace-panel workspace-record" key={row.id}>
+            return <article className="workspace-panel workspace-record" data-attention={flags.length ? (priority(flags) === 0 ? 'danger' : 'warning') : undefined} key={row.id}>
               <div className="workspace-record-meta">№ {row.number}{city && ` · ${city}`}</div>
               <h2>{work || customer || 'Запись без названия'}</h2>
               {work && customer && <p>{customer}</p>}

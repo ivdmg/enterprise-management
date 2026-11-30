@@ -1,6 +1,5 @@
-import type { ReactNode } from 'react';
+import { WorkspacePageSearch, type RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
 import { DataLoading } from '@/components/DataLoading';
-import { FieldBeam } from '@/components/FieldBeam';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/Card';
 import { Badge } from '@/components/Badge';
@@ -13,10 +12,8 @@ import type { Project, TenderStage } from '@/types';
 import {
   ShieldAlert,
   ShieldCheck,
-  Search,
   CheckCircle2,
   AlertTriangle,
-  Layers,
   Info,
   FileSpreadsheet,
   ExternalLink,
@@ -133,7 +130,7 @@ function BankGuaranteeWidget({ bg }: { bg?: Project['bank_guarantee'] }) {
 }
 
 export interface ProjectsTabProps {
-  renderHeader?: (actions?: ReactNode) => ReactNode;
+  renderHeader?: RenderWorkspaceHeader;
   highlightProjectId?: string | null;
   onClearHighlight?: () => void;
 }
@@ -268,8 +265,20 @@ export function ProjectsTab({ highlightProjectId, onClearHighlight, renderHeader
   return (
     <div className="space-y-4" id="projects-tab-section">
       {error && <p className="workspace-warning" role="alert">{error}</p>}
-      {renderHeader?.(
-        <div className="flex flex-wrap items-center gap-2">
+      {renderHeader?.(undefined, {
+        count: filteredProjects.length,
+        filters: <>
+          <Select ariaLabel="Уровень риска" value={riskFilter} onChange={setRiskFilter} options={[
+            { value: 'all', label: 'Все уровни риска' }, { value: 'critical', label: 'Критический риск' },
+            { value: 'warning', label: 'Внимание' }, { value: 'normal', label: 'Норма' },
+          ]} />
+          <Select ariaLabel="Стадия закупки" value={stageFilter} onChange={setStageFilter} options={[
+            { value: 'all', label: 'Все стадии' },
+            ...STAGES.map(stage => ({ value: stage.id, label: stage.label })),
+          ]} />
+        </>,
+        search: <WorkspacePageSearch label="Поиск по проектам" value={searchQuery} onChange={setSearchQuery} />,
+      },         <div className="flex flex-wrap items-center gap-2">
           {criticalBgCount > 0 && (
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-950 border border-red-300 dark:border-red-900/60 text-red-900 dark:text-red-200 text-xs font-semibold">
               <ShieldAlert className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
@@ -282,127 +291,9 @@ export function ProjectsTab({ highlightProjectId, onClearHighlight, renderHeader
           <div className="px-3 py-1.5 rounded-xl bg-[var(--card-subtle)] text-[var(--text-sub)] text-xs font-medium border border-[var(--card-border)]">
             Сумма контрактов: <span className="font-mono font-semibold text-[var(--text-main)]">{knownAmounts.length ? formatCurrency(totalContractSum) : '—'}</span>
           </div>
-        </div>
-      )}
+        </div>)}
 
-      {/* Filter and Search Bar */}
-      <Card padding="sm">
-        <div className="space-y-3">
-          <div className="flex flex-col md:flex-row md:items-center gap-3">
-            {/* Search Input */}
-            <div className="relative flex-1"><FieldBeam><label className="workspace-search-control">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Поиск по названию, шифру, заказчику или куратору..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--text-main)] focus:outline-none focus:ring-1 focus:ring-[var(--card-border)] placeholder:text-[var(--text-muted)] min-h-[38px]"
-              />
-            </label></FieldBeam></div>
 
-            {/* Risk filter (desktop pills) */}
-            <div className="hidden md:flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
-              <span className="text-[11px] uppercase font-semibold text-[var(--text-muted)] whitespace-nowrap mr-1">
-                Риск:
-              </span>
-              {[
-                { id: 'all', label: 'Все' },
-                { id: 'critical', label: 'Критич.' },
-                { id: 'warning', label: 'Внимание' },
-                { id: 'normal', label: 'Норма' },
-              ].map((rf) => (
-                <button
-                  key={rf.id}
-                  onClick={() => setRiskFilter(rf.id)}
-                  className={`px-3 py-1.5 text-xs rounded-xl font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[34px] ${
-                    riskFilter === rf.id
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-2xs'
-                      : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--card-bg)]'
-                  }`}
-                >
-                  {rf.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Mobile Filter Dropdowns (< md) - No Overflow */}
-          <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[var(--card-border)]">
-            <div>
-              <label className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block mb-1">
-                Уровень риска:
-              </label>
-              <Select
-                options={[
-                  { value: 'all', label: 'Все уровни риска' },
-                  { value: 'critical', label: 'Критический риск' },
-                  { value: 'warning', label: 'Внимание' },
-                  { value: 'normal', label: 'Норма' },
-                ]}
-                value={riskFilter}
-                onChange={setRiskFilter}
-                size="md"
-                className="w-full"
-                id="mobile-risk-filter-select"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block mb-1">
-                Стадия закупки:
-              </label>
-              <Select
-                options={[
-                  { value: 'all', label: `Все стадии (${projects.length})` },
-                  ...STAGES.map((s) => ({
-                    value: s.id,
-                    label: `${s.stepNumber}. ${s.label} (${projects.filter((p) => p.tender_stage === s.id).length})`,
-                  })),
-                ]}
-                value={stageFilter}
-                onChange={setStageFilter}
-                size="md"
-                className="w-full"
-                id="mobile-stage-filter-select"
-              />
-            </div>
-          </div>
-
-          {/* Tender Stage Filter Pills (desktop only >= md) */}
-          <div className="hidden md:flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-[var(--card-border)]">
-            <span className="text-[11px] uppercase font-semibold text-[var(--text-muted)] whitespace-nowrap mr-1 flex items-center gap-1">
-              <Layers className="h-3 w-3" />
-              Стадия:
-            </span>
-            <button
-              onClick={() => setStageFilter('all')}
-              className={`px-3 py-1 text-xs rounded-xl font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[32px] ${
-                stageFilter === 'all'
-                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-2xs'
-                  : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--card-bg)]'
-              }`}
-            >
-              Все стадии ({projects.length})
-            </button>
-            {STAGES.map((s) => {
-              const count = projects.filter((p) => p.tender_stage === s.id).length;
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => setStageFilter(s.id)}
-                  className={`px-3 py-1 text-xs rounded-xl font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[32px] ${
-                    stageFilter === s.id
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-2xs'
-                      : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--card-bg)]'
-                  }`}
-                >
-                  {s.label} ({count})
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </Card>
 
       {/* Main Content Area */}
       <Card padding="none" className="workspace-table-card">

@@ -1,7 +1,6 @@
-import type { ReactNode } from 'react';
+import { WorkspacePageSearch, type RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
 import { DataLoading } from '@/components/DataLoading';
 import { FloatingMenu } from '@/components/FloatingMenu';
-import { FieldBeam } from '@/components/FieldBeam';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/Card';
 import { Badge } from '@/components/Badge';
@@ -16,7 +15,6 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
-  Search,
   Building2,
   ChevronDown,
   ArrowRight,
@@ -86,7 +84,7 @@ export function hasDeliveryRisk(item: ProcurementItemData, deadline: string) {
   return item.status === 'invoice_pending' && !!item.delivery_deadline && item.delivery_deadline <= deadline;
 }
 
-export function ProcurementTab({ dueOnly = false, renderHeader }: { dueOnly?: boolean; renderHeader?: (actions?: ReactNode) => ReactNode } = {}) {
+export function ProcurementTab({ dueOnly = false, renderHeader }: { dueOnly?: boolean; renderHeader?: RenderWorkspaceHeader } = {}) {
   const [items, setItems] = useState<ProcurementItemData[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -201,7 +199,6 @@ export function ProcurementTab({ dueOnly = false, renderHeader }: { dueOnly?: bo
   });
 
   // KPI Calculations
-  const totalSum = items.reduce((acc, i) => acc + i.invoice_amount, 0);
   const pendingCount = items.filter((i) => i.status === 'invoice_pending').length;
   const pendingSum = items
     .filter((i) => i.status === 'invoice_pending')
@@ -231,165 +228,37 @@ export function ProcurementTab({ dueOnly = false, renderHeader }: { dueOnly?: bo
     ? STATUS_CONFIGS[pendingStatusChange.targetStatus]?.label
     : '';
 
+  const stages = [
+    { label: 'На согласовании', count: pendingCount, amount: pendingSum, icon: Clock },
+    { label: 'Оплачено', count: paidCount, amount: paidSum, icon: CreditCard },
+    { label: 'Логистика', count: transitCount, icon: Truck },
+    { label: 'Доставлено', count: deliveredCount, icon: CheckCircle2 },
+  ];
+  const stageSummary = <dl className="workspace-procurement-stages">
+    {stages.map(({ label, count, amount, icon: Icon }) => <div key={label}>
+      <dt><Icon size={15} aria-hidden="true" />{label}</dt>
+      <dd><strong>{count}</strong>{amount !== undefined && <span>{formatCurrency(amount)}</span>}</dd>
+    </div>)}
+  </dl>;
+
   return (
     <div className="space-y-4" id="procurement-tab-section">
-      {renderHeader?.(<>
-        <span className="workspace-catalog-button workspace-page-stat">Всего ТМЦ · <strong>{items.length}</strong></span>
-        {items.length > 0 && <span className="workspace-catalog-button workspace-page-stat">{formatCurrency(totalSum)}</span>}
-        {deliveryRisk && <button type="button" className="workspace-catalog-button" onClick={() => setDeliveryRisk(false)}>Срок поставки до 7 дней · сбросить</button>}
-      </>)}
+      {renderHeader?.(deliveryRisk && <button type="button" className="workspace-catalog-button" onClick={() => setDeliveryRisk(false)}>Срок поставки до 7 дней · сбросить</button>, {
+        count: filteredItems.length,
+        filters: <>
+          <Select ariaLabel="Объект" options={projectOptions} value={projectFilter} onChange={setProjectFilter} />
+          <Select ariaLabel="Статус поставки" value={statusFilter} onChange={value => setStatusFilter(value as ProcurementStatus | 'all')}
+            options={[{ value: 'all', label: 'Все статусы' }, ...(Object.keys(STATUS_CONFIGS) as ProcurementStatus[])
+              .map(status => ({ value: status, label: STATUS_CONFIGS[status].label }))]} />
+        </>,
+        search: <WorkspacePageSearch label="Поиск по закупкам" value={searchQuery} onChange={setSearchQuery} />,
+      }, stageSummary)}
+      {!renderHeader && stageSummary}
       {deliveryRisk && <p className="text-sm text-[var(--text-sub)]">Показаны счета с просроченной поставкой или сроком в ближайшие семь дней.</p>}
 
-      {/* 4 Pipeline Stage KPI Cards (Bento-Box) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {/* 1. Счета на оплате */}
-        <div className="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl p-4 shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] space-y-2">
-          <div className="flex items-center justify-between text-xs text-[var(--text-sub)]">
-            <span className="font-semibold uppercase tracking-wider text-[10px]">1. На согласовании</span>
-            <Clock className="h-4 w-4 text-slate-500" />
-          </div>
-          <div>
-            <span className="text-2xl font-bold font-mono text-[var(--text-main)]">{pendingCount}</span>
-            <span className="text-xs text-[var(--text-muted)] ml-1.5">счетов</span>
-          </div>
-          <p className="text-xs font-mono font-semibold text-[var(--text-sub)] truncate">
-            {formatCurrency(pendingSum)}
-          </p>
-          <p className="text-[11px] text-[var(--text-muted)]">Ожидают акцепта директора</p>
-        </div>
 
-        {/* 2. Оплачено */}
-        <div className="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl p-4 shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] space-y-2">
-          <div className="flex items-center justify-between text-xs text-amber-700 dark:text-amber-400">
-            <span className="font-semibold uppercase tracking-wider text-[10px]">2. Оплачено</span>
-            <CreditCard className="h-4 w-4 text-amber-500" />
-          </div>
-          <div>
-            <span className="text-2xl font-bold font-mono text-[var(--text-main)]">{paidCount}</span>
-            <span className="text-xs text-[var(--text-muted)] ml-1.5">позиций</span>
-          </div>
-          <p className="text-xs font-mono font-semibold text-amber-700 dark:text-amber-400 truncate">
-            {formatCurrency(paidSum)}
-          </p>
-          <p className="text-[11px] text-[var(--text-muted)]">Готовится к отгрузке поставщиком</p>
-        </div>
 
-        {/* 3. В пути */}
-        <div className="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl p-4 shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] space-y-2">
-          <div className="flex items-center justify-between text-xs text-neutral-700 dark:text-neutral-400">
-            <span className="font-semibold uppercase tracking-wider text-[10px]">3. Логистика</span>
-            <Truck className="h-4 w-4 text-neutral-500" />
-          </div>
-          <div>
-            <span className="text-2xl font-bold font-mono text-[var(--text-main)]">{transitCount}</span>
-            <span className="text-xs text-[var(--text-muted)] ml-1.5">в пути</span>
-          </div>
-          <p className="text-xs font-medium text-[var(--text-sub)]">На контроле снабжения</p>
-          <p className="text-[11px] text-[var(--text-muted)]">Доставка спецтехникой</p>
-        </div>
 
-        {/* 4. На объекте */}
-        <div className="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl p-4 shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] space-y-2">
-          <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-400">
-            <span className="font-semibold uppercase tracking-wider text-[10px]">4. Доставлено</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-          </div>
-          <div>
-            <span className="text-2xl font-bold font-mono text-[var(--text-main)]">{deliveredCount}</span>
-            <span className="text-xs text-[var(--text-muted)] ml-1.5">принято</span>
-          </div>
-          <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Закрыто нарядами</p>
-          <p className="text-[11px] text-emerald-600 dark:text-emerald-400">Входной контроль пройден</p>
-        </div>
-      </div>
-
-      {/* Filters and Search Bar (FE-4.1) */}
-      <Card padding="sm">
-        <div className="space-y-3">
-          <div className="flex flex-col md:flex-row md:items-center gap-3">
-            {/* Search Input */}
-            <div className="relative flex-1"><FieldBeam><label className="workspace-search-control">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Поиск по ТМЦ, поставщику, объекту или номеру счета..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--text-main)] focus:outline-none focus:ring-1 focus:ring-[var(--card-border)] placeholder:text-[var(--text-muted)] min-h-[38px]"
-              />
-            </label></FieldBeam></div>
-
-            {/* Custom Styled Select for Object Filter (FE-4.1) */}
-            <div className="w-full md:w-72">
-              <Select
-                options={projectOptions}
-                value={projectFilter}
-                onChange={setProjectFilter}
-                size="md"
-                className="w-full"
-                id="procurement-project-filter"
-              />
-            </div>
-          </div>
-
-          {/* Mobile Status Filter Dropdown (< md) - No Overflow */}
-          <div className="md:hidden pt-1 border-t border-[var(--card-border)]">
-            <label className="text-[10px] uppercase font-semibold text-[var(--text-muted)] block mb-1">
-              Статус поставки:
-            </label>
-            <Select
-              options={[
-                { value: 'all', label: `Все позиции (${items.length})` },
-                ...(Object.keys(STATUS_CONFIGS) as ProcurementStatus[]).map((st) => ({
-                  value: st,
-                  label: `${STATUS_CONFIGS[st].label} (${items.filter((i) => i.status === st).length})`,
-                })),
-              ]}
-              value={statusFilter}
-              onChange={(val) => setStatusFilter(val as any)}
-              size="md"
-              className="w-full"
-              id="mobile-procurement-status-select"
-            />
-          </div>
-
-          {/* Status Filter Pills (desktop only >= md) */}
-          <div className="hidden md:flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-[var(--card-border)] pb-1 scrollbar-none">
-            <span className="text-[11px] uppercase font-semibold text-[var(--text-muted)] whitespace-nowrap mr-1">
-              Статус:
-            </span>
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1.5 text-xs rounded-xl font-medium transition-colors whitespace-nowrap cursor-pointer min-h-[34px] ${
-                statusFilter === 'all'
-                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-2xs'
-                  : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--card-bg)]'
-              }`}
-            >
-              Все позиции ({items.length})
-            </button>
-            {(Object.keys(STATUS_CONFIGS) as ProcurementStatus[]).map((st) => {
-              const cfg = STATUS_CONFIGS[st];
-              const count = items.filter((i) => i.status === st).length;
-              return (
-                <button
-                  key={st}
-                  onClick={() => setStatusFilter(st)}
-                  className={`px-3 py-1.5 text-xs rounded-xl font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer min-h-[34px] ${
-                    statusFilter === st
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-2xs'
-                      : 'bg-[var(--card-subtle)] text-[var(--text-sub)] hover:text-[var(--text-main)] hover:bg-[var(--card-bg)]'
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${cfg.dotColor}`} />
-                  <span>{cfg.label}</span>
-                  <span className="text-[10px] opacity-75">({count})</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </Card>
 
       {/* Main Registry */}
       <Card padding="none" className="workspace-table-card">

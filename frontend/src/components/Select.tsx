@@ -5,11 +5,13 @@ import { ChevronDown, Check } from 'lucide-react';
 export interface SelectOption {
   value: string;
   label: string;
+  badge?: { count: number; tone: 'danger' | 'warning' };
   icon?: React.ComponentType<{ className?: string }>;
 }
 
 export interface SelectProps {
   options: SelectOption[];
+  triggerBadges?: NonNullable<SelectOption['badge']>[];
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -22,6 +24,7 @@ export interface SelectProps {
 
 export function Select({
   options,
+  triggerBadges,
   value,
   onChange,
   placeholder = 'Выберите...',
@@ -40,6 +43,10 @@ export function Select({
 
   const selectedIndex = options.findIndex((o) => o.value === value);
   const selected = options[selectedIndex];
+  const badges = triggerBadges ?? (selected?.badge ? [selected.badge] : []);
+  const renderBadge = ({ count, tone }: NonNullable<SelectOption['badge']>) =>
+    <span key={tone} className="workspace-filter-count" data-tone={tone}
+      aria-label={`Требуют внимания: ${count}`}>{count}</span>;
 
   // Close on click outside
   useEffect(() => {
@@ -135,7 +142,7 @@ export function Select({
         onKeyDown={handleKeyDown}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        aria-label={ariaLabel ? `${ariaLabel}: ${selected?.label ?? placeholder}` : undefined}
+        aria-label={ariaLabel ? `${ariaLabel}: ${selected?.label ?? placeholder}${badges.length ? `, требуют внимания: ${badges.map(badge => badge.count).join(' и ')}` : ''}` : undefined}
         aria-controls={isOpen ? `${selectId}-options` : undefined}
         className={`w-full flex items-center justify-between gap-2 border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--text-main)] hover:bg-[var(--card-subtle)] hover:border-[var(--card-subtle-border)] transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--card-border)] shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
           sizeClasses[size]
@@ -146,6 +153,7 @@ export function Select({
           <span className={selected ? 'font-medium truncate' : 'text-[var(--text-muted)] truncate'}>
             {selected ? selected.label : placeholder}
           </span>
+          {badges.map(renderBadge)}
         </span>
         <ChevronDown
           className={`h-4 w-4 text-[var(--text-muted)] shrink-0 transition-transform duration-200 ${
@@ -191,6 +199,7 @@ export function Select({
                 <div className="flex items-center gap-2 truncate">
                   {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />}
                   <span className="truncate">{option.label}</span>
+                  {option.badge && renderBadge(option.badge)}
                 </div>
                 {isSelected && (
                   <Check className="h-3.5 w-3.5 text-[var(--text-main)] shrink-0 ml-2" />
