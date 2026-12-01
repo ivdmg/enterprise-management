@@ -5,6 +5,7 @@ import { fileURLToPath, URL } from 'node:url'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
+  base: mode === 'showcase' ? './' : '/',
   plugins: [react(), tailwindcss(), mode === 'showcase' && {
     name: 'showcase-title',
     transformIndexHtml: html => html.replace('<title>Enterprise Hub</title>', '<title>Система мониторинга предприятия</title>'),
