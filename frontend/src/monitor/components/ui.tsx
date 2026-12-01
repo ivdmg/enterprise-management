@@ -69,19 +69,23 @@ export function PageHeader({ eyebrow, title, description, summary, actions, tool
           <p>{description}</p>
         </div>
         <div className="mon-pagehead-actions">
-          {sheetUrl && (
-            <a className="mon-sheet-link" href={sheetUrl} target="_blank" rel="noreferrer">
-              <FileSpreadsheet size={16} /> Открыть таблицу
-            </a>
-          )}
-          <span className="mon-updated"><Clock3 size={15} /> Обновлено {updated('2026-12-02T09:40:00+04:00')}</span>
           {onHome && <button type="button" className="mon-icon-button" onClick={onHome} title="К обзору" aria-label="К обзору"><House size={17} /></button>}
           {actions}
         </div>
       </div>
       {summary && <div className="mon-pagehead-summary">{summary}</div>}
       <div className="mon-rule" />
-      {toolbar && <div className="mon-pagehead-toolbar">{toolbar}</div>}
+      <div className="mon-pagehead-toolbar">
+        <div className="mon-pagehead-source">
+          {sheetUrl && (
+            <a className="mon-sheet-link" href={sheetUrl} target="_blank" rel="noreferrer">
+              <FileSpreadsheet size={16} /> Открыть таблицу
+            </a>
+          )}
+          <span className="mon-updated"><Clock3 size={15} /> Обновлено {updated('2026-12-02T09:40:00+04:00')}</span>
+        </div>
+        {toolbar && <div className="mon-pagehead-filters">{toolbar}</div>}
+      </div>
     </header>
   );
 }
