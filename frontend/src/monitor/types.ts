@@ -101,3 +101,18 @@ export interface FinancePoint {
   outgoing: number;
   net: number;
 }
+
+export interface Overview {
+  critical: { count: number; amount: number };
+  warning: { count: number; amount: number };
+  penalties: number;
+  documents: { expired: number; expiring: number; missing: number };
+  moneyAtRisk: { total: number; cashGap: number; receivablesOverdue: number; penalties: number; documents: number };
+  finance: FinancePoint;
+}
+
+export interface OverviewAction {
+  title: string;
+  detail: string;
+  href: string;
+}
