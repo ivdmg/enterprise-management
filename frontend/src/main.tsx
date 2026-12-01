@@ -6,7 +6,6 @@ import { BrowserRouter } from 'react-router-dom'
 import { ThemeProvider } from '@/context/ThemeContext'
 import { AuthProvider } from '@/context/AuthContext'
 import { ClientRoot } from '@/features/company/ClientRoot'
-import { MonitorApp } from '@/monitor/MonitorApp'
 import { showcaseMode } from '@/api/mode';
 import './index.css'
 
@@ -28,9 +27,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <ThemeProvider>
-        {showcaseMode ? (
-          <MonitorApp />
-        ) : platformPath && PlatformRoot ? (
+        {platformPath && PlatformRoot ? (
           <Suspense fallback={<p role="status">Загружаем панель…</p>}><PlatformRoot /></Suspense>
         ) : <AuthProvider><ClientRoot /></AuthProvider>}
       </ThemeProvider>
