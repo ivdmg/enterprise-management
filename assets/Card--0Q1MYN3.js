@@ -1,1 +1,0 @@
-import{n as e}from"./createLucideIcon-L8hduLEV.js";var t=e();function n({children:e,padding:n=`md`,className:r=``,...i}){return(0,t.jsx)(`div`,{className:`bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] transition-colors duration-150 ${{none:``,sm:`p-3.5`,md:`p-4 sm:p-5`,lg:`p-6`}[n]} ${r}`,...i,children:e})}export{n as t};
