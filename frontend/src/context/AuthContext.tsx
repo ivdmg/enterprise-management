@@ -2,7 +2,8 @@ import { createContext, useContext, useState, useEffect, type ReactNode } from '
 import type { UserProfile, AuthTokens } from '@/types';
 import { apiClient, clearSectionData } from '@/api/client';
 import { CompanyRequestError, companyAuth, companyClientEnabled, resetCompanySession, type CompanyProfile } from '@/api/companySession';
-import { sessionKey, showcaseMode } from '@/api/mode';
+import { sessionKey, demoMode, showcaseMode } from '@/api/mode';
+import { mockData } from '@/mocks';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -31,7 +32,12 @@ function LegacyAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [tokens, setTokens] = useState<AuthTokens | null>(() => {
     const saved = localStorage.getItem(sessionKey);
-    return saved ? JSON.parse(saved) : null;
+    if (saved) return JSON.parse(saved);
+    if (demoMode) {
+      localStorage.setItem(sessionKey, JSON.stringify(mockData.authTokens));
+      return mockData.authTokens;
+    }
+    return null;
   });
   const [isLoading, setIsLoading] = useState(true);
 
