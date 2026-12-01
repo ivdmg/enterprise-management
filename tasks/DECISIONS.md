@@ -71,7 +71,8 @@
 - Доступ к `demoEntHub` подтверждён; 4 таблицы созданы.
 - Google Drive API работает; Google Sheets API включён.
 - **Публичное демо:** https://ivdmg.github.io/enterprise-management/ (GitHub Pages, ветка `gh-pages`).
-- Исходники: коммит `f2e1c93` в `codex/demo-showcase`.
+- **Демо-данные** собраны из 4 Google Таблиц скриптом `backend/showcase/templates/export_demo.py` в `frontend/src/monitor/sheetData.ts`; дашборд и шаблоны теперь совпадают.
+- Исходники: коммит `b4bfec4` в `codex/demo-showcase`.
 - Шаблоны T1–T4 собраны в `demoEntHub` и проверены через Sheets API.
 
 ### Безопасность ключей
