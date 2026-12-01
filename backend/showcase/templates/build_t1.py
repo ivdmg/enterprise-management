@@ -161,7 +161,7 @@ class Sheets:
 
 def rgb(hex_color: str) -> dict:
     value = hex_color.lstrip("#")
-    return {channel: int(value[i:i + 2], 16) / 255 for i, channel in enumerate(("red", "green", "blue"), start=0)}
+    return {channel: int(value[i * 2:i * 2 + 2], 16) / 255 for i, channel in enumerate(("red", "green", "blue"), start=0)}
 
 
 def cell_format(**kwargs) -> dict:
