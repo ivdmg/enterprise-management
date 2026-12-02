@@ -50,3 +50,6 @@ dist-demo/
 *.xlsm
 demo-data/
 outputs/
+
+# Local customer workspace snapshots and restoration notes
+/.customer-snapshot/
