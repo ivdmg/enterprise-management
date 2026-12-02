@@ -75,6 +75,7 @@ def module_requirements(path: str, method: str):
         "procurement": "procurement",
         "dispatch": "dispatch",
         "tasks": "tasks",
+        "task-staff": "tasks",
         "files": "files",
     }
     return [{standard[section]}] if section in standard else []

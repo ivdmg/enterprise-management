@@ -83,12 +83,6 @@
   .calendar-event small { display: none; }
 }
 
-.calendar-modal-glass {
-  background: var(--workspace-glass) !important;
-  backdrop-filter: blur(22px) saturate(1.1);
-  border-color: var(--workspace-edge) !important;
-  box-shadow: 0 24px 70px #0003;
-}
 .calendar-modal-tabs {
   display: flex; gap: 4px; margin: -4px -4px 14px; padding: 3px;
   border: 1px solid var(--card-border); border-radius: 10px; background: var(--card-subtle);
@@ -101,14 +95,4 @@
   border-color: var(--workspace-edge); background: var(--workspace-glass); color: var(--text-main);
   box-shadow: 0 1px 4px #0001;
 }
-.calendar-form { display: grid; gap: 12px; }
-.calendar-form-date { margin: 0; color: var(--text-sub); font-size: 12px; }
-.calendar-form label { display: grid; gap: 5px; color: var(--text-sub); font-size: 11px; font-weight: 650; }
-.calendar-input {
-  width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid var(--card-border);
-  border-radius: 8px; background: var(--card-bg); color: var(--text-main); font: inherit; font-size: 13px;
-}
-.calendar-input:focus { outline: 1px solid var(--workspace-accent); outline-offset: -1px; }
-.calendar-form-note { margin: 0; color: var(--text-muted); font-size: 11px; line-height: 1.45; }
-.calendar-form-actions { display: flex; justify-content: flex-end; }
 .calendar-modal-list .workspace-sheet-link { margin-top: 2px; font-size: 11px; }

@@ -208,6 +208,11 @@ export interface DebtorCreditor {
 }
 
 export interface FinanceData {
+  synthetic?: boolean;
+  synthetic_source_url?: string;
+  synthetic_payments?: {
+    id: string; date: string; title: string; counterparty?: string; status: string; amount: number;
+  }[];
   total_incoming: number;
   total_outgoing: number;
   net_cash_flow: number;
@@ -323,8 +328,25 @@ export type TaskWorkflowStatus =
   | 'pending'
   | 'overdue';
 
-export interface TaskItem {
+export interface TaskStaff {
   id: string;
+  code: string;
+  name: string;
+  role?: string | null;
+  active: boolean;
+  telegram_connected: boolean;
+  invite_pending?: boolean;
+}
+
+export type TaskDeliveryStatus = 'pending' | 'waiting_link' | 'sent' | 'failed' | 'skipped';
+
+export interface TaskItem {
+  synthetic?: boolean;
+  id: string;
+  staff_id?: string | null;
+  telegram_delivery_status?: TaskDeliveryStatus | null;
+  sheet_delivery_status?: TaskDeliveryStatus | null;
+  sheet_managed?: boolean;
   task_title: string;
   description?: string;
   related_contract?: string;

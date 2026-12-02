@@ -2,6 +2,8 @@ from pathlib import Path
 import json
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from uuid import UUID
+import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Annotated, List, Union
 from pydantic import AnyHttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, NoDecode
@@ -133,8 +135,48 @@ class Settings(BaseSettings):
     INTEGRATION_TEST_WORKBOOK_DIR: Path | None = None
     RELEASE_VERSION: str = "local"
 
+    # Task automation is opt-in. Credentials stay in the server environment.
+    TASK_TELEGRAM_ENABLED: bool = False
+    TASK_TELEGRAM_POLLING: bool = False
+    TASK_TELEGRAM_PROXY: str = ""
+    TASK_TELEGRAM_BOT_TOKEN: SecretStr = SecretStr("")
+    TASK_TELEGRAM_BOT_USERNAME: str = ""
+    TASK_TELEGRAM_WEBHOOK_SECRET: SecretStr = SecretStr("")
+    TASK_AUTOMATION_TIMEZONE: str = "Europe/Samara"
+    TASK_DIGEST_HOUR: int = 9
+    TASK_SHEETS_COMPANY_ID: UUID | None = None
+    TASK_SHEETS_SPREADSHEET_ID: str = ""
+    TASK_SHEETS_POLL_SECONDS: int = 60
+
     # 44-FZ statutory key rate percent (default 19.0%)
     KEY_RATE_PERCENT: float = 19.0
+
+    @field_validator("TASK_SHEETS_COMPANY_ID", mode="before")
+    @classmethod
+    def empty_task_company(cls, value):
+        return None if value == "" else value
+
+    @model_validator(mode="after")
+    def validate_task_automation(self):
+        try:
+            ZoneInfo(self.TASK_AUTOMATION_TIMEZONE)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError("Invalid TASK_AUTOMATION_TIMEZONE") from error
+        if not 0 <= self.TASK_DIGEST_HOUR <= 23 or self.TASK_SHEETS_POLL_SECONDS < 30:
+            raise ValueError("Invalid task automation schedule")
+        if bool(self.TASK_SHEETS_COMPANY_ID) != bool(self.TASK_SHEETS_SPREADSHEET_ID):
+            raise ValueError("Set both task spreadsheet and company identifiers")
+        if self.TASK_SHEETS_SPREADSHEET_ID and not re.fullmatch(r"[A-Za-z0-9_-]+", self.TASK_SHEETS_SPREADSHEET_ID):
+            raise ValueError("Invalid TASK_SHEETS_SPREADSHEET_ID")
+        if self.TASK_TELEGRAM_POLLING and (not self.TASK_TELEGRAM_ENABLED or self.ENVIRONMENT != "development"):
+            raise ValueError("Telegram polling is available for enabled development deployments")
+        if self.TASK_TELEGRAM_ENABLED and (
+            not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", self.TASK_TELEGRAM_BOT_TOKEN.get_secret_value())
+            or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", self.TASK_TELEGRAM_BOT_USERNAME)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", self.TASK_TELEGRAM_WEBHOOK_SECRET.get_secret_value())
+        ):
+            raise ValueError("Configure all Telegram credentials before enabling task notifications")
+        return self
 
     @model_validator(mode="after")
     def validate_platform_auth(self):

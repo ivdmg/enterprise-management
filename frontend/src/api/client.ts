@@ -19,6 +19,7 @@ import type {
   DriveSyncStatus,
   TaskItem,
   TaskWorkflowStatus,
+  TaskStaff,
   UploadAndAssignPayload,
   UploadAndAssignResult,
   TenderStage,
@@ -27,7 +28,7 @@ import type {
   DispatchRecordData,
   DispatchStatus,
 } from '@/types';
-import { companyClientEnabled, companyRequest } from './companySession';
+import { CompanyRequestError, companyClientEnabled, companyRequest } from './companySession';
 import { mockData } from '@/mocks';
 import { demoMode as USE_MOCKS, sessionKey } from './mode';
 import { demoDate, demoTenders } from '@/mocks/tenders';
@@ -70,7 +71,7 @@ function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
       return data;
     });
   }
-  if (!token || !sectionEndpoints.has(endpoint.split('?')[0])) {
+  if (!token || options.cache === 'reload' || !sectionEndpoints.has(endpoint.split('?')[0])) {
     return fetchData<T>(endpoint, options, token);
   }
 
@@ -118,7 +119,7 @@ async function fetchData<T>(
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData?.error?.message || `HTTP Error ${response.status}`);
+    throw new CompanyRequestError(response.status, errorData?.error?.code ?? '', errorData?.error?.message || `HTTP Error ${response.status}`);
   }
 
   const json: ApiResponse<T> = await response.json();
@@ -435,9 +436,34 @@ export const apiClient = {
     return request<DriveSyncStatus>('/sync/status');
   },
 
+  // --- Staff & Telegram ---
+  async getTaskStaff(signal?: AbortSignal): Promise<{ staff: TaskStaff[]; telegram_enabled: boolean } | null> {
+    if (USE_MOCKS) return null;
+    try {
+      return await request('/task-staff', { signal, cache: 'no-store' });
+    } catch (error) {
+      if (error instanceof CompanyRequestError && error.status === 404) return null;
+      throw error;
+    }
+  },
+
+  addTaskStaff(data: { code: string; name: string; role?: string }) {
+    return request<TaskStaff>('/task-staff', { method: 'POST', body: JSON.stringify(data) });
+  },
+
+  inviteTaskStaff(staffId: string) {
+    return request<{ link: string; expires_at: string }>(`/task-staff/${encodeURIComponent(staffId)}/invite`, { method: 'POST' });
+  },
+
+  revokeTaskStaffTelegram(staffId: string) {
+    return request(`/task-staff/${encodeURIComponent(staffId)}/telegram`, { method: 'DELETE' });
+  },
+
   // --- Tasks & Smart Register ---
   async createTask(data: {
     task_title: string;
+    staff_id?: string;
+    description?: string;
     related_contract?: string;
     responsible_person: string;
     responsible_role?: string;
@@ -460,7 +486,7 @@ export const apiClient = {
     urgent?: boolean;
     source?: string;
     status?: string;
-  }): Promise<TaskItem[]> {
+  }, options: { fresh?: boolean; signal?: AbortSignal } = {}): Promise<TaskItem[]> {
     if (USE_MOCKS) {
       await delay(300);
       let list = [...mockData.tasks];
@@ -486,7 +512,9 @@ export const apiClient = {
     if (params?.source) searchParams.set('source', params.source);
     if (params?.status) searchParams.set('status', params.status);
     const qs = searchParams.toString();
-    const items = await request<(Omit<TaskItem, 'status'> & { status: TaskWorkflowStatus | 'completed' })[]>(`/tasks${qs ? `?${qs}` : ''}`);
+    const items = await request<(Omit<TaskItem, 'status'> & { status: TaskWorkflowStatus | 'completed' })[]>(`/tasks${qs ? `?${qs}` : ''}`, {
+      signal: options.signal, cache: options.fresh ? 'reload' : undefined,
+    });
     return items.map((item) => ({ ...item, status: item.status === 'completed' ? 'approved_closed' : item.status }));
   },
 

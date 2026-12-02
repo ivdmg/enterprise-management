@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { FieldBeam } from '@/components/FieldBeam';
 import { Modal } from '@/components/Modal';
 import { PageHeader } from '@/components/PageHeader';
+import { TaskForm, taskToday } from '@/features/tasks/TaskForm';
+import { TaskDeliveryBadges } from '@/features/tasks/TaskDeliveryBadges';
 import { apiClient } from '@/api/client';
 import { dateValue, field } from './CustomerTendersTab';
 import { formatCurrency } from '@/utils/format';
@@ -25,6 +27,9 @@ type CalendarItem = {
   status?: string;
   amount?: number;
   href?: string;
+  synthetic?: boolean;
+  delivery?: Pick<TaskItem, 'telegram_delivery_status' | 'sheet_delivery_status' | 'sheet_managed'>;
+  description?: string;
 };
 
 type CalendarReadPermissions = {
@@ -41,9 +46,6 @@ type CalendarProps = CalendarReadPermissions & {
   canCreateTasks: boolean;
 };
 
-const todayFormat = new Intl.DateTimeFormat('sv-SE', {
-  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Samara',
-});
 const taskStatus: Record<TaskWorkflowStatus, string> = {
   pending: 'Открыто',
   in_progress: 'В работе',
@@ -69,10 +71,17 @@ function taskEvent(task: TaskItem): CalendarItem[] {
     owner: task.responsible_person,
     status: taskStatus[task.status],
     href: googleLink(task.google_drive_link),
+    synthetic: task.synthetic,
+    delivery: {
+      telegram_delivery_status: task.telegram_delivery_status,
+      sheet_delivery_status: task.sheet_delivery_status,
+      sheet_managed: task.sheet_managed,
+    },
+    description: task.description,
   }];
 }
 
-function loadCalendarSources(permissions: CalendarReadPermissions, signal: AbortSignal) {
+function loadCalendarSources(permissions: CalendarReadPermissions, signal: AbortSignal, freshTasks: boolean) {
   const sources: { label: string; load: Promise<CalendarItem[]> }[] = [];
   if (permissions.canReadContracts) sources.push({
     label: 'Договоры',
@@ -96,7 +105,16 @@ function loadCalendarSources(permissions: CalendarReadPermissions, signal: Abort
   });
   if (permissions.canReadFinance) sources.push({
     label: 'Платежи',
-    load: apiClient.getFinanceData().then(finance => finance.top_creditors.flatMap((creditor, index) => {
+    load: apiClient.getFinanceData().then(finance => finance.synthetic
+      ? (finance.synthetic_payments ?? []).map(payment => ({
+        ...payment,
+        id: 'preview-payment-' + payment.id,
+        type: 'Платёж',
+        source: 'Движение денег',
+        href: googleLink(finance.synthetic_source_url),
+        synthetic: true,
+      }))
+      : finance.top_creditors.flatMap((creditor, index) => {
       const due = dateValue(creditor.payment_due_date ?? '');
       if (due === null) return [];
       return [{
@@ -130,7 +148,7 @@ function loadCalendarSources(permissions: CalendarReadPermissions, signal: Abort
   });
   if (permissions.canReadTasks) sources.push({
     label: 'Поручения',
-    load: apiClient.getTasks().then(tasks => tasks.flatMap(taskEvent)),
+    load: apiClient.getTasks(undefined, { fresh: freshTasks, signal }).then(tasks => tasks.flatMap(taskEvent)),
   });
   return sources;
 }
@@ -185,7 +203,7 @@ function badgeClass(status: string) {
 export function CalendarTab({
   onHome, updatedAt, driveLink, canReadContracts, canReadEngineers, canReadTasks, canReadFinance, canCreateTasks,
 }: CalendarProps) {
-  const today = todayFormat.format(new Date());
+  const today = taskToday();
   const [month, setMonth] = useState(() => monthStart(new Date(`${today}T00:00:00Z`)));
   const [query, setQuery] = useState('');
   const [type, setType] = useState<TypeFilter>('all');
@@ -195,15 +213,12 @@ export function CalendarTab({
   const [calendar, setCalendar] = useState<{ items: CalendarItem[]; failures: string[] }>();
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
-  const [newTitle, setNewTitle] = useState('');
-  const [newOwner, setNewOwner] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
     const sources = loadCalendarSources({
       canReadContracts, canReadEngineers, canReadTasks, canReadFinance,
-    }, controller.signal);
+    }, controller.signal, revision > 0);
     void Promise.allSettled(sources.map(source => source.load)).then(results => {
       if (controller.signal.aborted) return;
       setCalendar({
@@ -246,34 +261,17 @@ export function CalendarTab({
     setModalTab('events');
   }
 
-  async function createTask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedDate || !canReadTasks || !canCreateTasks || saving) return;
-    if (!newTitle.trim() || !newOwner.trim()) {
-      setSaveError('Укажите поручение и ответственного.');
-      return;
-    }
-    setSaving(true);
-    setSaveError('');
-    try {
-      const task = await apiClient.createTask({
-        task_title: newTitle.trim(),
-        responsible_person: newOwner.trim(),
-        due_date: selectedDate,
-      });
-      setCalendar(current => current && {
-        ...current,
-        items: [...current.items.filter(item => item.id !== 'task-' + task.id), ...taskEvent(task)],
-      });
-      setRevision(value => value + 1);
-      setNewTitle('');
-      setNewOwner('');
-      setModalTab('events');
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Не удалось сохранить поручение.');
-    } finally {
-      setSaving(false);
-    }
+  function onTaskCreated(task: TaskItem) {
+    setCalendar(current => ({
+      items: [...(current?.items ?? []).filter(item => item.id !== 'task-' + task.id), ...taskEvent(task)],
+      failures: current?.failures ?? [],
+    }));
+    setRevision(value => value + 1);
+    setType('all');
+    setQuery('');
+    setSelectedDate(task.due_date);
+    setMonth(monthStart(new Date(task.due_date + 'T00:00:00Z')));
+    setModalTab('events');
   }
 
   const sourceUrl = googleLink(driveLink);
@@ -288,14 +286,20 @@ export function CalendarTab({
       title="Календарь"
       description="Сроки договоров, платежей, документов и поручений в одной сетке."
       count={calendar ? monthItems.length : undefined}
+      summary={allItems?.some(item => item.synthetic) &&
+        <span className="workspace-synthetic-label">Платежи или поручения содержат синтетические данные</span>}
       source={sourceUrl ? { href: sourceUrl, label: 'Открыть папку в Google Drive' } : undefined}
       updatedAt={updatedAt}
-      controls={<FieldBeam className="workspace-search-beam">
-        <label className="workspace-search">
-          <Search size={18} />
-          <input aria-label="Поиск по календарю" placeholder="Договор, сотрудник, контрагент" value={query} onChange={event => setQuery(event.target.value)} />
-        </label>
-      </FieldBeam>}
+      controls={<>
+        <FieldBeam className="workspace-search-beam">
+          <label className="workspace-search">
+            <Search size={18} />
+            <input aria-label="Поиск по календарю" placeholder="Договор, сотрудник, контрагент" value={query} onChange={event => setQuery(event.target.value)} />
+          </label>
+        </FieldBeam>
+        {canReadTasks && <button type="button" className="workspace-icon-button" title="Обновить поручения"
+          aria-label="Обновить поручения" onClick={() => setRevision(value => value + 1)}><RefreshCw size={17} /></button>}
+      </>}
       onHome={onHome}
     />
 
@@ -333,7 +337,7 @@ export function CalendarTab({
                 {events.slice(0, 3).map(item => (
                   <span className={`calendar-event ${typeClass(item.type)}`} key={item.id}>
                     <span>{item.title}</span>
-                    <small>{item.type}</small>
+                    <small>{item.type}{item.synthetic ? ' · демо' : ''}</small>
                   </span>
                 ))}
                 {events.length > 3 && <span className="calendar-more">+{events.length - 3}</span>}
@@ -344,11 +348,11 @@ export function CalendarTab({
       </div>
     </section>
 
-    <Modal isOpen={selectedDate !== null} onClose={() => { if (!saving) { setSelectedDate(null); setSaveError(''); } }} className="calendar-modal-glass"
+    <Modal isOpen={selectedDate !== null} onClose={() => { if (!saving) setSelectedDate(null); }} className="task-form-glass" size="lg"
       returnFocusTo={dayTrigger}
       title={selectedDate ? dayFormat.format(new Date(`${selectedDate}T00:00:00Z`)) : 'Событие'}>
       <div className="calendar-modal-tabs">
-        <button type="button" data-active={modalTab === 'events' || undefined} onClick={() => setModalTab('events')}>События</button>
+        <button type="button" data-active={modalTab === 'events' || undefined} disabled={saving} onClick={() => setModalTab('events')}>События</button>
         {canReadTasks && canCreateTasks && <button type="button" data-active={modalTab === 'create' || undefined} onClick={() => setModalTab('create')}>Новое поручение</button>}
       </div>
       {modalTab === 'events' || !canReadTasks || !canCreateTasks ? (
@@ -359,7 +363,9 @@ export function CalendarTab({
               <div>
                 <div className="calendar-modal-type">{item.type} · {item.source}</div>
                 <strong>{item.title}</strong>
+                {item.synthetic && <p className="workspace-synthetic-label">Синтетические данные</p>}
                 {item.counterparty && <p>{item.counterparty}</p>}
+                {item.description && <p className="whitespace-pre-wrap">{item.description}</p>}
                 <small>{item.owner ? `Ответственный: ${item.owner}` : ''}</small>
               </div>
               <div className="calendar-modal-side">
@@ -370,15 +376,7 @@ export function CalendarTab({
             </li>)}
           </ul>
       ) : (
-        <form className="calendar-form" onSubmit={createTask}>
-          <p className="calendar-form-date">Дата: {selectedDate ? dayFormat.format(new Date(`${selectedDate}T00:00:00Z`)) : '—'}</p>
-          <label>Название поручения<input className="calendar-input" value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="Что нужно сделать" maxLength={500} required /></label>
-          <label>Ответственный<input className="calendar-input" value={newOwner} onChange={event => setNewOwner(event.target.value)} maxLength={255} required /></label>
-          {saveError && <p className="workspace-warning" role="alert">{saveError}</p>}
-          <div className="calendar-form-actions">
-            <button type="submit" className="workspace-catalog-button" disabled={saving}>{saving ? 'Сохраняем…' : 'Создать поручение'}</button>
-          </div>
-        </form>
+        <TaskForm initialDate={selectedDate ?? undefined} onCreated={onTaskCreated} onPendingChange={setSaving} />
       )}
     </Modal>
   </div>;

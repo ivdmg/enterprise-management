@@ -7,6 +7,7 @@ from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.alerts import router as alerts_router
 from app.api.v1.sync import router as sync_router
 from app.api.v1.tasks import router as tasks_router
+from app.api.v1.task_telegram import router as task_telegram_router
 from app.api.v1.procurement import router as procurement_router
 from app.api.v1.dispatch import router as dispatch_router
 from app.api.v1.engineer_documents import router as engineer_documents_router
@@ -24,6 +25,7 @@ api_router.include_router(engineer_documents_router)
 api_router.include_router(drive_catalog_router)
 api_router.include_router(sync_router)
 api_router.include_router(tasks_router)
+api_router.include_router(task_telegram_router)
 api_router.include_router(procurement_router)
 api_router.include_router(dispatch_router)
 

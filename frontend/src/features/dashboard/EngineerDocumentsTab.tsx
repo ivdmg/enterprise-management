@@ -1,9 +1,10 @@
 import { DataLoading } from '@/components/DataLoading';
 import { useEffect, useState } from 'react';
-import { FileStack, FileText, Search, UserRound } from 'lucide-react';
+import { ChevronDown, FileStack, FileText, Search, UserRound } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { FieldBeam } from '@/components/FieldBeam';
 import { PageHeader } from '@/components/PageHeader';
+import './engineer-documents.css';
 
 interface Entry {
   label: string | null;
@@ -24,6 +25,7 @@ export interface EngineerRegister {
   people: { name: string; column: number; documents: DocumentRecord[] }[];
 }
 
+const nameOrder = new Intl.Collator('ru');
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC' });
 const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Samara' });
 const mark = (entry: Entry) => entry.value.trim().toLocaleLowerCase('ru');
@@ -150,11 +152,8 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
       visible: person.documents.filter(doc =>
         preset === 'all' || checks[preset](doc)),
     }))
-    .filter(person => preset === 'all' || person.visible.length > 0);
-  const selected = people.find(person => person.column === selectedColumn);
-  const renderDocuments = (person: typeof people[number]) => person.visible.map(doc => (
-    <DocumentCard key={doc.title} doc={doc} window={window} />
-  ));
+    .filter(person => preset === 'all' || person.visible.length > 0)
+    .sort((left, right) => nameOrder.compare(left.name, right.name));
 
   return (
     <section className="engineer-register">
@@ -191,7 +190,7 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
             </button>
           ))}
         </div>
-        <div className="engineer-people">
+        <ul className="engineer-person-list" aria-label="Сотрудники">
           {people.map(person => {
             const missing = person.documents.filter(isMissing);
             const pastCount = person.documents.filter(checks.past).length;
@@ -202,31 +201,32 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
               [person.documents.filter(doc => hasNoData(doc) || hasNoFile(doc)).length, 'На проверку'],
             ] as const;
             const issuesLabel = issues.filter(([count]) => count > 0).map(([count, label]) => `${label}: ${count}`).join(' · ');
-            const isSelected = selected?.column === person.column;
-            return <div key={person.column} className="engineer-person-item" data-expanded={isSelected}>
-            <button type="button" className="engineer-person" data-missing={missing.length > 0} data-expired={pastCount > 0}
-              aria-expanded={isSelected} aria-controls={isSelected ? `engineer-details engineer-mobile-${person.column}` : undefined}
-              onClick={() => setSelectedColumn(selectedColumn === person.column ? null : person.column)}>
-              <UserRound size={19} aria-hidden="true" />
-              <strong>{person.name}</strong>
-              {issuesLabel && <small title={missing.map(doc => doc.title).join(', ') || undefined}>{issuesLabel}</small>}
-            </button>
-            {isSelected && <section id={`engineer-mobile-${person.column}`} className="engineer-mobile-details"
-              aria-label={'Документы · ' + person.name}>
-              <div className="engineer-documents">{renderDocuments(person)}</div>
-            </section>}
-            </div>;
+            const isSelected = selectedColumn === person.column;
+            const detailsId = `engineer-details-${person.column}`;
+            return <li key={person.column} className="engineer-person-list-item">
+              <button type="button" className="engineer-person engineer-person-row"
+                data-missing={missing.length > 0} data-expired={pastCount > 0}
+                aria-expanded={isSelected} aria-controls={isSelected ? detailsId : undefined}
+                onClick={() => setSelectedColumn(isSelected ? null : person.column)}>
+                <UserRound size={19} aria-hidden="true" />
+                <strong>{person.name}</strong>
+                <small className="engineer-person-issues" title={missing.map(doc => doc.title).join(', ') || undefined}>
+                  {issuesLabel}
+                </small>
+                <ChevronDown className="engineer-person-chevron" size={17} aria-hidden="true" />
+              </button>
+              {isSelected && <section id={detailsId} className="workspace-panel engineer-person-details"
+                aria-label={'Документы · ' + person.name}>
+                {person.visible.length > 0
+                  ? <div className="engineer-documents">{person.visible.map(doc => (
+                    <DocumentCard key={doc.title} doc={doc} window={window} />
+                  ))}</div>
+                  : <p>Документы по сотруднику отсутствуют.</p>}
+              </section>}
+            </li>;
           })}
-        </div>
+        </ul>
         {people.length === 0 && <p>Сотрудники по этому фильтру не найдены.</p>}
-        <div id="engineer-details" className="engineer-desktop-details" hidden={!selected}>
-          {selected && <section className="workspace-panel engineer-details" aria-label={'Документы · ' + selected.name}>
-            <h2>{selected.name}</h2>
-            <div className="engineer-documents">
-              {renderDocuments(selected)}
-            </div>
-          </section>}
-        </div>
       </>}
     </section>
   );

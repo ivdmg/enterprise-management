@@ -38,6 +38,8 @@ class OperationalTask(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin
         ForeignKey("uploaded_files.id", ondelete="SET NULL"),
         nullable=True,
     )
+    staff_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    sheet_task_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     task_title: Mapped[str] = mapped_column(String(500), nullable=False)
     related_contract: Mapped[str | None] = mapped_column(String(255), nullable=True)
     responsible_role: Mapped[str | None] = mapped_column(String(100), nullable=True)

@@ -31,18 +31,31 @@ async def lifespan(app: FastAPI):
         start_scheduler()
     except Exception as e:
         logger.error("Failed to initialize background scheduler: %s", e)
-    outbox_task = None
+    workers = []
     if settings.PLATFORM_AUTH_ENABLED:
         from app.services.invitation_outbox import run_outbox
 
-        outbox_task = asyncio.create_task(run_outbox())
+        workers.append(asyncio.create_task(run_outbox()))
+    if settings.TASK_TELEGRAM_ENABLED:
+        from app.services.task_telegram import run_task_telegram
+
+        workers.append(asyncio.create_task(run_task_telegram()))
+        if settings.TASK_TELEGRAM_POLLING:
+            from app.services.task_telegram import run_task_telegram_polling
+
+            workers.append(asyncio.create_task(run_task_telegram_polling()))
+    if settings.TASK_SHEETS_COMPANY_ID:
+        from app.services.task_sheets import run_task_sheets
+
+        workers.append(asyncio.create_task(run_task_sheets()))
     try:
         yield
     finally:
-        if outbox_task:
-            outbox_task.cancel()
+        for worker in workers:
+            worker.cancel()
+        for worker in workers:
             with suppress(asyncio.CancelledError):
-                await outbox_task
+                await worker
         try:
             from app.core.scheduler import shutdown_scheduler
             shutdown_scheduler()

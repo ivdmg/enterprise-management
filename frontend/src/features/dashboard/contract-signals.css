@@ -1,0 +1,47 @@
+.workspace-records [data-contract-severity="soon"] {
+  background: color-mix(in srgb, #f8bc38 25%, var(--card-bg));
+  border-color: color-mix(in srgb, #d89208 55%, var(--card-border));
+}
+.workspace-records [data-contract-severity="critical"] {
+  background: color-mix(in srgb, #ef6b71 16%, var(--card-bg));
+  border-color: color-mix(in srgb, #bb3348 48%, var(--card-border));
+}
+.workspace-records [data-contract-severity="overdue"], .contract-overdue-notice {
+  background: color-mix(in srgb, #f74b60 32%, var(--card-bg));
+  border-color: color-mix(in srgb, #b61e37 70%, var(--card-border));
+}
+.workspace-badge.overdue {
+  --signal-bg: #a51431;
+  --signal-text: #fff;
+}
+.contract-overdue-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border: 1px solid color-mix(in srgb, #b61e37 70%, var(--card-border));
+  border-radius: 12px;
+}
+.contract-overdue-notice p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-main);
+}
+.workspace .workspace-filter-count {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 20px;
+  block-size: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  line-height: 1;
+  text-align: center;
+  text-indent: 0;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-filter-count[data-tone="overdue"] { background: #881229; color: #fff; }

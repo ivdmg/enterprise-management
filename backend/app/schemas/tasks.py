@@ -11,6 +11,10 @@ class TaskItemResponse(BaseModel):
 
     id: str
     task_title: str
+    staff_id: Optional[uuid.UUID] = None
+    telegram_delivery_status: Optional[str] = None
+    sheet_delivery_status: Optional[str] = None
+    sheet_managed: bool = False
     description: Optional[str] = None
     related_contract: Optional[str] = None
     project_id: Optional[str] = None
@@ -39,8 +43,10 @@ class UpdateTaskStatusRequest(BaseModel):
 
 class CreateTaskRequest(BaseModel):
     task_title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    staff_id: Optional[uuid.UUID] = None
+    description: Optional[str] = Field(None, max_length=4000)
     related_contract: Optional[str] = Field(None, max_length=255)
-    responsible_person: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    responsible_person: Optional[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]] = None
     responsible_role: Optional[str] = Field(None, max_length=100)
     due_date: date
     estimated_penalty_amount: Decimal = Field(Decimal("0.00"), ge=0, max_digits=15, decimal_places=2)

@@ -21,28 +21,38 @@ import type { FinanceData } from '@/types';
 
 export function FinanceTab({ onHome }: { onHome?: () => void }) {
   const [period, setPeriod] = useState('month');
+  const [demoSource, setDemoSource] = useState<string>();
   return <div className="space-y-4">
     <PageHeader eyebrow="ФИНАНСЫ" title="Финансы" icon={<Wallet size={15} />} onHome={onHome}
-      description="Движение денег, поступления и расходы." controls={<Select ariaLabel="Период финансов" className="workspace-filter" value={period} onChange={setPeriod} options={[
+      description="Движение денег, поступления и расходы."
+      source={demoSource ? { href: demoSource, label: 'Демо-книга платежей' } : undefined}
+      summary={demoSource && <span className="font-semibold text-red-700 dark:text-red-300">Синтетические данные</span>}
+      controls={<Select ariaLabel="Период финансов" className="workspace-filter" value={period} onChange={setPeriod} options={[
       { value: 'month', label: 'Этот месяц' },
       { value: 'quarter', label: 'Последние 90 дней' },
       { value: 'year', label: 'Этот год' },
     ]} />} />
-    <FinancePeriod key={period} period={period} />
+    <FinancePeriod key={period} period={period} onSource={setDemoSource} />
   </div>;
 }
 
-function FinancePeriod({ period }: { period: string }) {
+function FinancePeriod({ period, onSource }: { period: string; onSource: (source?: string) => void }) {
   const [data, setData] = useState<FinanceData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     apiClient
       .getFinanceData(period)
-      .then(setData)
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [period]);
+      .then(result => {
+        if (!active) return;
+        onSource(result.synthetic ? result.synthetic_source_url : undefined);
+        setData(result);
+      })
+      .catch(() => { if (active) onSource(undefined); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [period, onSource]);
 
   if (loading) {
     return (

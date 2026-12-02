@@ -5,7 +5,7 @@ import { ChevronDown, Check } from 'lucide-react';
 export interface SelectOption {
   value: string;
   label: string;
-  badge?: { count: number; tone: 'danger' | 'warning' };
+  badge?: { count: number; tone: 'overdue' | 'danger' | 'warning' };
   icon?: React.ComponentType<{ className?: string }>;
 }
 

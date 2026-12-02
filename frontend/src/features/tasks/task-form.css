@@ -1,0 +1,31 @@
+.workspace-confirm-dialog:has(.task-form-glass)::backdrop { background: rgb(0 0 0 / .24); backdrop-filter: none; }
+.workspace-confirm-dialog > .task-form-glass {
+  background: color-mix(in srgb, var(--card-bg) 65%, transparent);
+  border-color: var(--workspace-edge);
+  backdrop-filter: blur(17px) saturate(1.12);
+  box-shadow: 0 24px 70px #0003;
+}
+.task-form { display: grid; gap: 12px; }
+.task-form label { display: grid; gap: 5px; }
+.task-form label, .task-form-label, .task-form legend {
+  color: var(--text-sub); font-size: 12px; font-weight: 650;
+}
+.task-form-label { display: block; margin-bottom: 5px; }
+.task-form :is(input, select, textarea) {
+  width: 100%; min-height: 38px; padding: 7px 10px;
+  border: 1px solid var(--card-border); border-radius: 8px;
+  background: var(--card-bg); color: var(--text-main); font: inherit; font-size: 13px;
+}
+.task-form textarea { resize: vertical; }
+.task-form-deadline, .task-form-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, .75fr); gap: 8px; align-items: end; }
+.task-form-deadline legend { margin-bottom: 5px; }
+.task-form-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.task-form-presets button {
+  min-height: 38px; padding: 4px 8px; border: 1px solid var(--card-border); border-radius: 8px;
+  background: var(--card-bg); color: var(--text-main); font-size: 12px; cursor: pointer;
+}
+.task-form-presets button[aria-pressed=true] { border-color: var(--workspace-accent); background: var(--workspace-tint); }
+.task-form-actions { display: flex; justify-content: flex-end; }
+@media (max-width: 520px) {
+  .task-form-deadline, .task-form-extra { grid-template-columns: minmax(0, 1fr); }
+}

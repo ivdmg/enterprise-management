@@ -4,14 +4,15 @@ from decimal import Decimal
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.alert import SystemAlert
-from app.models.enums import TaskPriority, TaskStatus
+from app.models.enums import TaskPriority, TaskStatus, UserRole
 from app.models.file import UploadedFile
 from app.models.task import OperationalTask
 from app.models.user import User
@@ -29,7 +30,7 @@ ROLE_IDS = {"Гендиректор":"ceo", "Замгендиректора":"co
     "Диспетчер":"dispatcher", "Менеджер":"manager", "Юрист":"lawyer", "Закупщик":"procurement", "Бухгалтер":"accountant"}
 
 
-def map_task_to_response(task: OperationalTask, today: datetime.date) -> TaskItemResponse:
+def map_task_to_response(task: OperationalTask, today: date, deliveries: dict[str, str] | None = None) -> TaskItemResponse:
     days_rem = None
     days_overdue = None
     is_urgent = task.priority in (TaskPriority.URGENT, TaskPriority.HIGH)
@@ -55,11 +56,19 @@ def map_task_to_response(task: OperationalTask, today: datetime.date) -> TaskIte
     if getattr(task, "file", None) and task.file.google_drive_id:
         source = "drive_sync"
         source_label = "Google Диск"
+    sheet_managed = bool(task.sheet_task_id and not task.sheet_task_id.upper().startswith("APP-"))
+    if sheet_managed:
+        source, source_label = "drive_sync", "Google Таблицы"
+    deliveries = deliveries or {}
     doc_name = task.file.original_name if getattr(task, "file", None) else None
 
     return TaskItemResponse(
         id=str(task.id),
         task_title=task.task_title,
+        staff_id=task.staff_id,
+        telegram_delivery_status=deliveries.get("telegram"),
+        sheet_delivery_status=deliveries.get("sheets"),
+        sheet_managed=sheet_managed,
         description=task.description,
         related_contract=task.related_contract,
         responsible_role=ROLE_IDS.get(task.responsible_role, task.responsible_role) or "manager",
@@ -88,16 +97,45 @@ async def create_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ResponseEnvelope[TaskItemResponse]:
-    if payload.responsible_role and payload.responsible_role not in ROLE_IDS.values():
-        raise HTTPException(status_code=422, detail="Неизвестная роль исполнителя")
-    task = OperationalTask(company_id=current_user.company_id, file=None, **payload.model_dump())
+    fields = payload.model_dump()
+    staff = None
+    if payload.staff_id:
+        if current_user.role not in (UserRole.ADMIN, UserRole.MANAGER):
+            raise HTTPException(403, "Назначать поручения сотрудникам может руководитель")
+        staff = (await db.execute(text("""
+            SELECT name,role,telegram_chat_id FROM task_staff
+            WHERE company_id=:company AND id=:staff AND active
+            FOR SHARE
+        """), {"company": current_user.company_id, "staff": payload.staff_id})).mappings().one_or_none()
+        if staff is None:
+            raise HTTPException(422, "Выберите действующего сотрудника своей организации")
+        fields.update(responsible_person=staff["name"], responsible_role=staff["role"])
+    elif not payload.responsible_person:
+        raise HTTPException(422, "Укажите ответственного")
+
+    if fields["responsible_role"] and fields["responsible_role"] not in ROLE_IDS.values():
+        raise HTTPException(422, "Неизвестная роль исполнителя")
+
+    task = OperationalTask(id=uuid.uuid4(), company_id=current_user.company_id, file=None, **fields)
+    deliveries = {}
+    if staff and settings.TASK_SHEETS_COMPANY_ID == current_user.company_id:
+        task.sheet_task_id = f"APP-{task.id}"
+        deliveries["sheets"] = "pending"
+    if staff and settings.TASK_TELEGRAM_ENABLED:
+        deliveries["telegram"] = "pending" if staff["telegram_chat_id"] else "waiting_link"
     db.add(task)
     await db.flush()
+    for kind, delivery_status in deliveries.items():
+        await db.execute(text("""
+            INSERT INTO task_delivery (company_id,task_id,kind,status)
+            VALUES (:company,:task,:kind,:status)
+        """), {"company": task.company_id, "task": task.id, "kind": kind, "status": delivery_status})
     await record_audit_log(
         db, current_user.company_id, "task", task.id, None, task.status.value, current_user.id,
         action="created",
     )
-    return ResponseEnvelope.ok(map_task_to_response(task, datetime.now(timezone.utc).date()))
+    return ResponseEnvelope.ok(map_task_to_response(task, datetime.now(timezone.utc).date(), deliveries))
+
 
 
 @router.get(
@@ -189,7 +227,17 @@ async def list_operational_tasks(
     res = await db.execute(query)
     tasks = res.scalars().all()
 
-    items = [map_task_to_response(t, today) for t in tasks]
+    deliveries = {}
+    task_ids = [task.id for task in tasks if task.staff_id]
+    if task_ids:
+        rows = (await db.execute(text("""
+            SELECT task_id,kind,status FROM task_delivery
+            WHERE company_id=:company AND task_id=ANY(CAST(:ids AS uuid[]))
+        """), {"company": current_user.company_id, "ids": task_ids})).mappings()
+        for row in rows:
+            deliveries.setdefault(row["task_id"], {})[row["kind"]] = row["status"]
+
+    items = [map_task_to_response(task, today, deliveries.get(task.id)) for task in tasks]
     total_pages = (total_items + limit - 1) // limit if limit else 1
     meta = MetaModel(
         page=page,
@@ -231,6 +279,9 @@ async def update_task_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Задача не найдена в вашей организации",
         )
+
+    if task.sheet_task_id and not task.sheet_task_id.upper().startswith("APP-"):
+        raise HTTPException(409, "Измените статус поручения в Google Таблице")
 
     norm_status = payload.status.lower().strip()
     if norm_status in ("completed", "approved_closed"):

@@ -18,7 +18,7 @@ export function OverviewCharts({ onFinance, obligations, onMonitoring }: {
   const [finance, setFinance] = useState<FinanceData | null>();
   useEffect(() => {
     let active = true;
-    apiClient.getFinanceData(period).then(data => { if (active) setFinance(data); })
+    apiClient.getFinanceData(period).then(data => { if (active) setFinance(data.synthetic ? null : data); })
       .catch(() => { if (active) setFinance(null); });
     return () => { active = false; };
   }, [period]);

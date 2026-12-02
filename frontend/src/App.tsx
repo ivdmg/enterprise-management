@@ -24,7 +24,7 @@ const sections = [
   { title: 'Контроль', items: [
     { id: 'summary', label: 'Обзор', icon: LayoutDashboard, description: 'Сводка по финансам, срокам и документам.' },
     { id: 'calendar', label: 'Календарь', icon: CalendarDays, description: 'Сроки договоров, платежей, документов и поручений.' },
-    { id: 'registry', label: 'Договоры', icon: FileStack, description: 'Реестр договоров, сроки исполнения и контроль документов.' },
+    { id: 'registry', label: 'Контракты', icon: FileStack, description: 'Реестр контрактов, сроки исполнения и контроль документов.' },
   ] },
   { title: 'Ресурсы', items: [
     { id: 'finance', label: 'Финансы', icon: Wallet, description: 'Движение денег, поступления и расходы.' },
@@ -149,8 +149,8 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
       if (watchContracts) void apiClient.getCustomerTenders()
         .then(rows => update('registry', countContractsNeedingAttention(rows))).catch(() => {});
       if (watchTasks) void apiClient.getTasks()
-        .then(rows => update('tasks', rows.filter(row => row.status === 'overdue' ||
-          (row.status !== 'approved_closed' && row.days_remaining != null && row.days_remaining < 0)).length)).catch(() => {});
+        .then(rows => update('tasks', rows.filter(row => !row.synthetic && (row.status === 'overdue' ||
+          (row.status !== 'approved_closed' && row.days_remaining != null && row.days_remaining < 0))).length)).catch(() => {});
     };
     refresh();
     const timer = window.setInterval(refresh, 60_000);

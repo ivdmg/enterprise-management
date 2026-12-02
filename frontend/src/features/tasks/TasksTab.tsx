@@ -1,8 +1,9 @@
-import { BeamInput } from '@/components/FieldBeam';
+import { TaskForm } from './TaskForm';
+import { TaskDeliveryBadges } from './TaskDeliveryBadges';
 import { WorkspacePageSearch, type RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
 import { DataLoading } from '@/components/DataLoading';
 import { FloatingMenu } from '@/components/FloatingMenu';
-import { useState, useEffect, useMemo, useRef, type FormEvent } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Flame,
   Clock,
@@ -101,6 +102,7 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [taskLoadError, setTaskLoadError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
 
   // Mobile Accordion state: set of expanded task IDs (FE-5.2)
   const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(new Set());
@@ -124,27 +126,20 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch tasks on mount
   useEffect(() => {
-    let mounted = true;
-    apiClient
-      .getTasks()
-      .then((data) => {
-        if (mounted) setTasks(data);
-      })
-      .catch(() => { if (mounted) setTaskLoadError(true); })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    const controller = new AbortController();
+    setLoading(true);
+    setTaskLoadError(false);
+    apiClient.getTasks(undefined, { fresh: refresh > 0, signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setTasks(data); })
+      .catch(() => { if (!controller.signal.aborted) setTaskLoadError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [refresh]);
 
   // Request status change (opens ConfirmModal)
   const requestStatusChange = (task: TaskItem, newStatus: TaskWorkflowStatus) => {
-    if (canEdit === false || task.status === newStatus) {
+    if (canEdit === false || task.synthetic || task.sheet_managed || task.status === newStatus) {
       setActiveDropdownId(null);
       return;
     }
@@ -273,7 +268,11 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
   return (
     <div className="space-y-4" id="tasks-tab-section">
       {taskLoadError && <p className="workspace-warning" role="alert">Не удалось загрузить задачи.</p>}
-      {renderHeader?.(canCreate && <button type="button" className="workspace-catalog-button" onClick={() => setCreating(true)}>Новое поручение</button>, {
+      {renderHeader?.(<>
+        {canCreate && <button type="button" className="workspace-catalog-button" disabled={loading} onClick={() => setCreating(true)}>Новое поручение</button>}
+        <button type="button" className="workspace-catalog-button" disabled={loading || !!updatingId}
+          onClick={() => setRefresh(value => value + 1)}>Обновить поручения</button>
+      </>, {
         count: filteredTasks.length,
         filters: <>
           <Select ariaLabel="Быстрый фильтр задач" value={quickFilter} onChange={value => setQuickFilter(value as QuickFilter)} options={[
@@ -285,7 +284,10 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
           <Select ariaLabel="Роль исполнителя" options={roleSelectOptions} value={roleFilter} onChange={setRoleFilter} />
         </>,
         search: <WorkspacePageSearch label="Поиск по задачам" value={searchQuery} onChange={setSearchQuery} />,
-      }, <span className="engineer-updated">Всего задач · {totalCount}</span>)}
+      }, <>
+        <span className="engineer-updated">Всего задач · {totalCount}</span>
+        {tasks.some(task => task.synthetic) && <span className="workspace-synthetic-label">Синтетические данные</span>}
+      </>)}
       {creating && <NewTaskModal onClose={() => setCreating(false)} onCreated={task => {
         setTasks(items => [task, ...items]);
         setQuickFilter('all');
@@ -456,6 +458,7 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
                             <p className="font-semibold text-[var(--text-main)] text-sm leading-snug line-clamp-2" title={task.task_title}>
                               {task.task_title}
                             </p>
+                            {task.synthetic && <span className="workspace-synthetic-label">Демо</span>}
                             {task.description && (
                               <p className="text-xs text-[var(--text-sub)] line-clamp-1 truncate" title={task.description}>
                                 {task.description}
@@ -480,6 +483,7 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
                           <span className="font-medium text-[var(--text-main)] truncate block" title={task.responsible_person || '—'}>
                             {task.responsible_person || '—'}
                           </span>
+                          <TaskDeliveryBadges {...task} />
                         </td>
 
                         {/* Due Date & Penalties (14%) */}
@@ -519,14 +523,14 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
                                 e.stopPropagation();
                                 setActiveDropdownId(isDropdownOpen ? null : task.id);
                               }}
-                              disabled={canEdit === false || updatingId === task.id}
+                              disabled={canEdit === false || task.synthetic || task.sheet_managed || updatingId === task.id}
                               className={`w-full px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer shadow-2xs transition-all overflow-hidden ${statusInfo.badgeClass}`}
                             >
                               <span className="flex items-center gap-1.5 min-w-0 truncate">
                                 <span className={`h-2 w-2 rounded-full shrink-0 ${statusInfo.dotClass}`} />
                                 <span className="truncate whitespace-nowrap">{statusInfo.label}</span>
                               </span>
-                              <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
+                              {!task.synthetic && !task.sheet_managed && <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />}
                             </button>
 
                             {/* Dropdown Menu */}
@@ -613,6 +617,7 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
                           <h4 className="font-semibold text-[var(--text-main)] text-sm leading-snug line-clamp-1">
                             {task.task_title}
                           </h4>
+                          {task.synthetic && <span className="workspace-synthetic-label">Демо</span>}
                         </div>
                         <p className="text-xs text-[var(--text-sub)] truncate">
                           {task.related_contract || 'Без привязки к договору'}
@@ -622,6 +627,7 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
                           <span>·</span>
                           <span>до {formatDate(task.due_date)}</span>
                         </div>
+                        <TaskDeliveryBadges {...task} />
                       </div>
 
                       <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -693,7 +699,7 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
                         )}
 
                         {/* Mobile Status Buttons with ConfirmModal Protection (FE-5.2) */}
-                        <div className="pt-2 border-t border-[var(--card-border)] space-y-1.5">
+                        {!task.synthetic && !task.sheet_managed && canEdit !== false && <div className="pt-2 border-t border-[var(--card-border)] space-y-1.5">
                           <span className="text-[10px] text-[var(--text-muted)] uppercase font-semibold tracking-wider">
                             Сменить статус (защита подтверждением):
                           </span>
@@ -720,7 +726,7 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
                               );
                             })}
                           </div>
-                        </div>
+                        </div>}
                       </div>
                     )}
                   </div>
@@ -765,50 +771,8 @@ export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorks
 }
 
 function NewTaskModal({ onClose, onCreated }: { onClose: () => void; onCreated: (task: TaskItem) => void }) {
-  const [role, setRole] = useState('manager');
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const title = String(form.get('title') ?? '').trim();
-    const person = String(form.get('person') ?? '').trim();
-    if (!title || !person) {
-      setError('Укажите поручение и ответственного.');
-      return;
-    }
-    setPending(true);
-    setError('');
-    try {
-      const task = await apiClient.createTask({
-        task_title: title,
-        related_contract: String(form.get('contract') ?? '').trim() || undefined,
-        responsible_person: person,
-        responsible_role: role,
-        due_date: String(form.get('due') ?? ''),
-        estimated_penalty_amount: String(form.get('penalty') ?? '') || undefined,
-      });
-      onCreated(task);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Не удалось сохранить поручение.');
-      setPending(false);
-    }
-  }
-
-  const input = 'mt-1 block w-full rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] px-3 py-2';
-  return <Modal isOpen title="Новое поручение" onClose={() => { if (!pending) onClose(); }}>
-    <form className="space-y-3 p-1 text-sm" onSubmit={submit}>
-      <label className="block">Поручение<BeamInput className={input} name="title" maxLength={500} required /></label>
-      <label className="block">Объект или номер контракта<BeamInput className={input} name="contract" maxLength={255} /></label>
-      <label className="block">Ответственный<BeamInput className={input} name="person" maxLength={255} required /></label>
-      <Select ariaLabel="Роль исполнителя" className="w-full" value={role} onChange={setRole} options={ENTERPRISE_ROLES.map(item => ({ value: item.id, label: item.shortName }))} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">Срок<BeamInput className={input} name="due" type="date" required /></label>
-        <label className="block">Оценка штрафа, ₽<BeamInput className={input} name="penalty" type="number" min="0" max="9999999999999.99" step="0.01" /></label>
-      </div>
-      {error && <p className="workspace-warning" role="alert">{error}</p>}
-      <button className="workspace-link workspace-auth-submit" type="submit" disabled={pending}>{pending ? 'Сохраняем…' : 'Создать поручение'}</button>
-    </form>
+  return <Modal isOpen title="Новое поручение" size="lg" className="task-form-glass" onClose={() => { if (!pending) onClose(); }}>
+    <TaskForm onCreated={onCreated} onPendingChange={setPending} />
   </Modal>;
 }

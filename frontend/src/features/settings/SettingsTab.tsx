@@ -18,6 +18,7 @@ import { Badge } from '@/components/Badge';
 import { useAuth } from '@/context/AuthContext';
 import { apiClient } from '@/api/client';
 import type { TelegramSettings } from '@/types';
+import { TaskStaffSettings } from './TaskStaffSettings';
 
 const timeOptions = (length: number) => Array.from({ length }, (_, index) => {
   const value = String(index).padStart(2, '0');
@@ -72,16 +73,6 @@ export function SettingsTab({ onHome, canEdit }: { onHome?: () => void; canEdit:
       setSaving(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="py-12 flex justify-center">
-        <DataLoading />
-      </div>
-    );
-  }
-
-  if (!settings) return <p role="alert">Не удалось загрузить настройки.</p>;
 
   return (
     <div className="workspace-settings-content space-y-6">
@@ -151,7 +142,12 @@ export function SettingsTab({ onHome, canEdit }: { onHome?: () => void; canEdit:
         </div>
       </Card>
 
-      <fieldset disabled={!canEdit} className="space-y-6">
+      {(user?.role === 'admin' || user?.role === 'manager') && <TaskStaffSettings
+        canEdit={canEdit && (!companyProfile || companyProfile.permissions.includes('tasks.write'))} />}
+
+      {loading && <DataLoading />}
+      {!loading && !settings && <p role="alert">Не удалось загрузить параметры общих оповещений.</p>}
+      {settings && <fieldset disabled={!canEdit} className="space-y-6">
       {/* Telegram Integration */}
       <Card className="p-4 sm:p-6">
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between mb-5 pb-4 border-b border-[var(--card-border)]">
@@ -162,13 +158,13 @@ export function SettingsTab({ onHome, canEdit }: { onHome?: () => void; canEdit:
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-[var(--text-main)]">
-                  Интеграция с Telegram
+                  Параметры общих оповещений
                 </h2>
                 <Badge variant="neutral">Не подключён</Badge>
               </div>
               <p className="text-xs text-[var(--text-sub)] mt-0.5">
 
-                Отправка дайджестов и уведомлений в Telegram недоступна.
+                Настройки общих оповещений и рисков. Уведомления о поручениях подключаются в справочнике сотрудников.
               </p>
             </div>
           </div>
@@ -327,7 +323,7 @@ export function SettingsTab({ onHome, canEdit }: { onHome?: () => void; canEdit:
         </div>
       </Card>
 
-      </fieldset>
+      </fieldset>}
     </div>
   );
 }
