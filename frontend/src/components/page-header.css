@@ -1,0 +1,17 @@
+.engineer-toolbar { flex-wrap: nowrap; gap: 14px; }
+.engineer-toolbar > .workspace-pagebar-actions {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  min-width: 0;
+}
+.engineer-toolbar > .engineer-source { flex: 0 0 auto; margin-left: auto; }
+.engineer-toolbar .workspace-search { width: clamp(220px, 22vw, 360px); }
+.engineer-toolbar .engineer-search-beam { flex: 0 1 440px; max-width: 520px; }
+.engineer-toolbar .workspace-filter { min-width: 150px; }
+@media (max-width: 900px) {
+  .engineer-toolbar { flex-wrap: wrap; }
+  .engineer-toolbar > .workspace-pagebar-actions { flex-wrap: wrap; }
+  .engineer-toolbar > .engineer-source { margin-left: 0; }
+  .engineer-toolbar .workspace-search { width: 100%; }
+}

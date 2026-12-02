@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, File, Folder } from 'lucide-react';
+import { ChevronRight, ExternalLink, File, Folder } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { Badge } from '@/components/Badge';
 import { formatDate, formatFileSize } from '@/utils/format';
@@ -55,8 +55,9 @@ export function FileRow({ node, file, onFileSelect }: {
   const link = node?.url ?? file?.google_drive_link;
   const status = file && importStatuses[file.status];
 
-  return <div className="workspace-catalog-file">
-    <div className="workspace-catalog-name"><File size={17} aria-hidden="true" /><strong>{name}</strong></div>
+  return <details>
+    <summary className="drive-tree-toggle"><ChevronRight size={15} aria-hidden="true" /><File size={17} aria-hidden="true" /><strong>{name}</strong></summary>
+    <div className="workspace-catalog-file">
     <div className="workspace-catalog-meta">
       <span>{file?.uploaded_by ? 'Загрузил · ' + file.uploaded_by : node?.owner ? 'Владелец · ' + node.owner : 'Загрузивший не указан'}</span>
       <span>{date ? (node?.modified_at ? 'Изменён на Диске · ' : '') + formatDate(date) : 'Дата недоступна'}</span>
@@ -71,19 +72,21 @@ export function FileRow({ node, file, onFileSelect }: {
       {file?.status === 'awaiting_confirmation' && onFileSelect && <button type="button" className="workspace-link" onClick={() => onFileSelect(file.id, file.original_name)}>Настроить импорт</button>}
       {link && <a className="workspace-link" href={link} target="_blank" rel="noreferrer">Открыть на Google Диске <ExternalLink size={14} /></a>}
     </div>
-  </div>;
+    </div>
+  </details>;
 }
 
-export function DriveTree({ nodes, files, onFileSelect }: {
+export function DriveTree({ nodes, files, onFileSelect, searching }: {
   nodes: DriveNode[]; files: Map<string, FileListItem>;
   onFileSelect?: (id: string, name: string) => void;
+  searching?: boolean;
 }) {
-  return <ul className="workspace-drive-tree">
-    {nodes.map(node => <li key={node.id}>
-      {node.children ? <details>
-        <summary><Folder size={16} /> {node.name}</summary>
-        <a className="workspace-link" href={node.url} target="_blank" rel="noreferrer">Открыть папку <ExternalLink size={14} /></a>
-        <DriveTree nodes={node.children} files={files} onFileSelect={onFileSelect} />
+  return <ul className="drive-tree-list">
+    {nodes.map(node => <li className="drive-tree-row" key={node.id}>
+      {node.children ? <details key={String(Boolean(searching))} open={searching || undefined}>
+        <summary className="drive-tree-toggle"><ChevronRight size={15} aria-hidden="true" /><Folder size={17} aria-hidden="true" /><strong>{node.name}</strong><small>{flattenDrive(node.children).length}</small></summary>
+        {node.url && <a className="drive-tree-folder-link workspace-link" href={node.url} target="_blank" rel="noreferrer">Открыть папку <ExternalLink size={14} /></a>}
+        <DriveTree nodes={node.children} files={files} onFileSelect={onFileSelect} searching={searching} />
       </details> : <FileRow node={node} file={files.get(node.id)} onFileSelect={onFileSelect} />}
     </li>)}
   </ul>;

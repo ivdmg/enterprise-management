@@ -1,0 +1,23 @@
+.drive-tree-panel { padding: 4px 12px; }
+.drive-tree-list { margin: 0; padding: 0; list-style: none; }
+.drive-tree-list .drive-tree-list { margin-left: 20px; }
+.drive-tree-row { border-bottom: 1px solid var(--card-border); }
+.drive-tree-row:last-child { border-bottom: 0; }
+.drive-tree-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 6px 4px;
+  color: var(--text-main);
+  font-size: 13px;
+  cursor: pointer;
+}
+.drive-tree-toggle::-webkit-details-marker { display: none; }
+.drive-tree-toggle:hover { color: var(--workspace-accent); }
+.drive-tree-toggle strong { font-weight: 650; overflow-wrap: anywhere; }
+.drive-tree-toggle svg { flex: none; }
+details[open] > .drive-tree-toggle > svg:first-child { transform: rotate(90deg); }
+.drive-tree-toggle small { margin-left: auto; color: var(--text-sub); font-size: 11px; }
+.drive-tree-folder-link { margin: 0 0 8px 26px; }
+.drive-tree-empty { padding: 24px 8px; color: var(--text-sub); font-size: 13px; }

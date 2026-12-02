@@ -1,8 +1,9 @@
 import { DataLoading } from '@/components/DataLoading';
 import { useEffect, useState } from 'react';
-import { FileStack, FileText, UserRound, X } from 'lucide-react';
+import { FileStack, FileText, Search, UserRound } from 'lucide-react';
 import { apiClient } from '@/api/client';
-import { WorkspacePageHeader, WorkspacePageSearch } from '@/components/WorkspacePageHeader';
+import { FieldBeam } from '@/components/FieldBeam';
+import { PageHeader } from '@/components/PageHeader';
 
 interface Entry {
   label: string | null;
@@ -51,55 +52,64 @@ export function countPeopleWithDocumentAlerts(register: EngineerRegister | null)
   )).length ?? 0;
 }
 
-type Preset = 'all' | 'soon' | 'missing' | 'noFile';
+type Preset = 'all' | 'valid' | 'soon' | 'past' | 'missing' | 'noFile';
+
+const hasPastDate = (doc: DocumentRecord, today: string) =>
+  doc.entries.some(entry => entry.is_date && entry.value < today);
+const statusLabels = {
+  valid: 'Действует', soon: 'Истекает', past: 'Просрочен', missing: 'Отсутствует', unknown: 'Срок неизвестен',
+};
+function documentStatus(doc: DocumentRecord, window: ReturnType<typeof expiryWindow>): keyof typeof statusLabels {
+  if (isMissing(doc)) return 'missing';
+  if (hasPastDate(doc, window.today)) return 'past';
+  if (doc.entries.some(entry => expiresSoon(entry, window))) return 'soon';
+  return doc.entries.some(entry => entry.is_date) ? 'valid' : 'unknown';
+}
 
 function DocumentCard({ doc, window }: { doc: DocumentRecord; window: ReturnType<typeof expiryWindow> }) {
   const dates = doc.entries.filter(entry => entry.is_date);
   const notes = doc.entries.filter(entry => !entry.is_date && !['', 'да', 'нет', '-', '—'].includes(mark(entry)));
-  const isGroup = (entry: Entry) => /гр(?:упп[а-я]*)?\.?$/iu.test(mark(entry));
-  const groups = notes.filter(isGroup).map(entry => entry.value).join(' · ');
-  const note = notes.filter(entry => !isGroup(entry)).map(entry => entry.value).join(' · ');
+  const status = documentStatus(doc, window);
 
-  return (
-    <article className="engineer-document" data-missing={isMissing(doc)}>
-      <h3 title={doc.title}>{doc.title}</h3>
-      <div className="engineer-document-badges">
-        {doc.entries.filter(entry => ['да', 'нет'].includes(mark(entry))).map((entry, index) =>
-          <span key={index} className="engineer-issue" data-answer={mark(entry)} title={entry.label ?? undefined}>
-            {mark(entry) === 'да' ? 'Да' : 'Нет'}
-          </span>)}
-        {hasNoData(doc) && <span className="engineer-issue">Нет данных</span>}
-      </div>
-      <div className="engineer-document-note" title={note || undefined}>{note}</div>
-      <div className="engineer-document-footer">
-        <div className="engineer-document-dates">
-          {dates.map((entry, index) => {
-            const days = (Date.parse(entry.value) - Date.parse(window.today)) / 86_400_000;
-            return <div key={index} className="engineer-expiry">
-              <time dateTime={entry.value} title={entry.label ?? undefined}>{entry.display ?? dateFormat.format(new Date(entry.value))}</time>
-              {expiresSoon(entry, window) && <strong>{days === 0 ? 'Истекает сегодня' : `Истекает через ${days} дн.`}</strong>}
-              {days < 0 && <strong>Срок истёк</strong>}
-            </div>;
-          })}
-        </div>
-        <div className="engineer-document-group" title={groups || undefined}>{groups}</div>
-        <div className="engineer-files">
-          {hasNoFile(doc) && <button type="button" disabled><X size={15} aria-hidden="true" /> Документ отсутствует</button>}
-          {doc.attachments.map((file, index) => (
-            <a key={file.url} href={file.url} target="_blank" rel="noopener noreferrer" title={file.name} aria-label={'Открыть ' + file.name}>
-              <FileText size={15} aria-hidden="true" />
-              {doc.attachments.length === 1 ? 'Открыть документ' : 'Документ ' + (index + 1)}
-            </a>
-          ))}
-        </div>
-      </div>
-    </article>
-  );
+  return <article className="engineer-document" data-missing={isMissing(doc)} data-expired={hasPastDate(doc, window.today)}>
+    <h3 title={doc.title}>{doc.title}</h3>
+    {dates.length > 0 && <div className="engineer-document-dates">
+      {dates.map((entry, index) => {
+        const days = (Date.parse(entry.value) - Date.parse(window.today)) / 86_400_000;
+        return <div key={index} className="engineer-expiry">
+          <time dateTime={entry.value} title={entry.label ?? undefined}>{entry.display ?? dateFormat.format(new Date(entry.value))}</time>
+          {expiresSoon(entry, window) && <strong>{days === 0 ? 'Истекает сегодня' : `Истекает через ${days} дн.`}</strong>}
+          {days < 0 && <strong>Срок истёк</strong>}
+        </div>;
+      })}
+    </div>}
+    {notes.length > 0 && <dl className="engineer-document-facts">
+      {notes.map((entry, index) => <div key={index}><dt>{entry.label || 'Примечание'}</dt><dd>{entry.value}</dd></div>)}
+    </dl>}
+    <div className="engineer-document-badges">
+      <span className="engineer-issue">{statusLabels[status]}</span>
+      {doc.entries.filter(entry => ['да', 'нет'].includes(mark(entry))).map((entry, index) =>
+        <span key={index} className="engineer-issue" data-answer={mark(entry)} title={entry.label ?? undefined}>
+          {mark(entry) === 'да' ? 'Да' : 'Нет'}
+        </span>)}
+      {hasNoData(doc) && <span className="engineer-issue">Нет данных</span>}
+      {hasNoFile(doc) && <span className="engineer-issue">Нет файла</span>}
+    </div>
+    {doc.attachments.length > 0 && <div className="engineer-files">
+      {doc.attachments.map((file, index) => (
+        <a key={file.url} href={file.url} target="_blank" rel="noopener noreferrer" title={file.name} aria-label={'Открыть ' + file.name}>
+          <FileText size={15} aria-hidden="true" />
+          {doc.attachments.length === 1 ? 'Открыть документ' : 'Документ ' + (index + 1)}
+        </a>
+      ))}
+    </div>}
+  </article>;
 }
 
-export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string; onHome: () => void }) {
+export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string; onHome?: () => void }) {
   const [data, setData] = useState<EngineerRegister | null | undefined>();
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const [preset, setPreset] = useState<Preset>('all');
   const [selectedColumn, setSelectedColumn] = useState<number | null>(null);
@@ -115,22 +125,23 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
       })
       .catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
-  }, [refreshAt]);
+  }, [refreshAt, attempt]);
 
   const window = expiryWindow();
   const register = data?.people ?? [];
   const documents = register.flatMap(person => person.documents);
   const checks = {
+    valid: (doc: DocumentRecord) => documentStatus(doc, window) === 'valid',
     soon: (doc: DocumentRecord) => doc.entries.some(entry => expiresSoon(entry, window)),
+    past: (doc: DocumentRecord) => hasPastDate(doc, window.today),
     missing: isMissing,
     noFile: hasNoFile,
   };
-  const needsReview = (doc: DocumentRecord) => hasNoData(doc) || hasNoFile(doc) || checks.soon(doc) || doc.entries.some(entry => entry.is_date && entry.value < window.today);
   const metrics = [
-    { id: 'all', count: register.length, label: 'Всего сотрудников' },
-    { id: 'soon', count: documents.filter(checks.soon).length, label: 'Скоро истечёт' },
+    { id: 'valid', count: documents.filter(checks.valid).length, label: 'Действующие' },
+    { id: 'soon', count: documents.filter(checks.soon).length, label: 'Истекают в течение двух месяцев' },
+    { id: 'past', count: documents.filter(checks.past).length, label: 'Просроченные' },
     { id: 'missing', count: documents.filter(checks.missing).length, label: 'С отметкой «нет»' },
-    { id: 'noFile', count: documents.filter(checks.noFile).length, label: 'Без привязанного файла' },
   ] as const;
   const surname = query.trim().toLocaleLowerCase('ru');
   const people = register.filter(person => person.name.toLocaleLowerCase('ru').includes(surname))
@@ -147,11 +158,27 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
 
   return (
     <section className="engineer-register">
-      <WorkspacePageHeader title="Документы инженеров" icon={<FileStack size={15} />} onHome={onHome}
-        toolbar={{ source: data?.source_url, updatedAt: data?.synced_at, count: data ? people.length : undefined,
-          search: data && <WorkspacePageSearch label="Поиск по фамилии" value={query} onChange={setQuery} />,
-        }} />
-      {error && <p role="alert">{error}</p>}
+      <PageHeader eyebrow="КОМАНДА" title="Документы инженеров" icon={<FileStack size={15} />} onHome={onHome}
+        source={data?.source_url ? { href: data.source_url, label: 'Открыть таблицу в Google' } : undefined}
+        updatedAt={data?.synced_at}
+        count={data ? people.length : undefined}
+        controls={data && <>
+          <FieldBeam className="engineer-search-beam">
+            <label className="engineer-search">
+              <Search size={16} />
+              <input aria-label="Поиск по фамилии" placeholder="Поиск по фамилии" value={query} onChange={event => setQuery(event.target.value)} />
+            </label>
+          </FieldBeam>
+          <button type="button" className="workspace-catalog-button" aria-pressed={preset === 'noFile'}
+            onClick={() => setPreset(preset === 'noFile' ? 'all' : 'noFile')}>
+            Без файла · {documents.filter(checks.noFile).length}
+          </button>
+        </>}
+      />
+      {error && <div role="alert">{error} <button type="button" className="workspace-link" onClick={() => {
+        setError('');
+        setAttempt(value => value + 1);
+      }}>Повторить</button></div>}
       {!error && data === undefined && <DataLoading />}
       {!error && data === null && <p>Реестр ещё не загружен. Запустите синхронизацию Google Диска.</p>}
       {data && <>
@@ -167,16 +194,22 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
         <div className="engineer-people">
           {people.map(person => {
             const missing = person.documents.filter(isMissing);
-            const reviewCount = person.documents.filter(needsReview).length;
+            const pastCount = person.documents.filter(checks.past).length;
+            const issues = [
+              [missing.length, 'Отсутствуют'],
+              [pastCount, 'Просрочены'],
+              [person.documents.filter(checks.soon).length, 'Истекают'],
+              [person.documents.filter(doc => hasNoData(doc) || hasNoFile(doc)).length, 'На проверку'],
+            ] as const;
+            const issuesLabel = issues.filter(([count]) => count > 0).map(([count, label]) => `${label}: ${count}`).join(' · ');
             const isSelected = selected?.column === person.column;
             return <div key={person.column} className="engineer-person-item" data-expanded={isSelected}>
-            <button type="button" className="engineer-person" data-missing={missing.length > 0}
+            <button type="button" className="engineer-person" data-missing={missing.length > 0} data-expired={pastCount > 0}
               aria-expanded={isSelected} aria-controls={isSelected ? `engineer-details engineer-mobile-${person.column}` : undefined}
               onClick={() => setSelectedColumn(selectedColumn === person.column ? null : person.column)}>
               <UserRound size={19} aria-hidden="true" />
               <strong>{person.name}</strong>
-              {missing.length > 0 && <small>{missing.map(doc => doc.title).join(', ')}</small>}
-              {missing.length === 0 && reviewCount > 0 && <small>На проверку · {reviewCount}</small>}
+              {issuesLabel && <small title={missing.map(doc => doc.title).join(', ') || undefined}>{issuesLabel}</small>}
             </button>
             {isSelected && <section id={`engineer-mobile-${person.column}`} className="engineer-mobile-details"
               aria-label={'Документы · ' + person.name}>

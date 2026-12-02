@@ -86,9 +86,10 @@ const WORKFLOW_OPTIONS: { status: TaskWorkflowStatus; label: string }[] = [
   { status: 'approved_closed', label: 'Согласовано / Закрыто' },
 ];
 
-export function TasksTab({ renderHeader }: { renderHeader?: RenderWorkspaceHeader } = {}) {
+export function TasksTab({ renderHeader, canEdit }: { renderHeader?: RenderWorkspaceHeader; canEdit?: boolean } = {}) {
   const { activeRole, currentRoleDef } = useRole();
   const { user } = useAuth();
+  const canCreate = canEdit ?? (user?.role === 'manager' || user?.role === 'admin');
   const { showToast } = useToast();
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -143,7 +144,7 @@ export function TasksTab({ renderHeader }: { renderHeader?: RenderWorkspaceHeade
 
   // Request status change (opens ConfirmModal)
   const requestStatusChange = (task: TaskItem, newStatus: TaskWorkflowStatus) => {
-    if (task.status === newStatus) {
+    if (canEdit === false || task.status === newStatus) {
       setActiveDropdownId(null);
       return;
     }
@@ -272,7 +273,7 @@ export function TasksTab({ renderHeader }: { renderHeader?: RenderWorkspaceHeade
   return (
     <div className="space-y-4" id="tasks-tab-section">
       {taskLoadError && <p className="workspace-warning" role="alert">Не удалось загрузить задачи.</p>}
-      {renderHeader?.((user?.role === 'manager' || user?.role === 'admin') && <button type="button" className="workspace-catalog-button" onClick={() => setCreating(true)}>Новое поручение</button>, {
+      {renderHeader?.(canCreate && <button type="button" className="workspace-catalog-button" onClick={() => setCreating(true)}>Новое поручение</button>, {
         count: filteredTasks.length,
         filters: <>
           <Select ariaLabel="Быстрый фильтр задач" value={quickFilter} onChange={value => setQuickFilter(value as QuickFilter)} options={[
@@ -371,6 +372,7 @@ export function TasksTab({ renderHeader }: { renderHeader?: RenderWorkspaceHeade
 
                   <button
                     type="button"
+                    disabled={canEdit === false}
                     onClick={() => handleMarkDeliveredToCustomer(t.id)}
                     className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
                     id={`delivered-btn-${t.id}`}
@@ -517,7 +519,7 @@ export function TasksTab({ renderHeader }: { renderHeader?: RenderWorkspaceHeade
                                 e.stopPropagation();
                                 setActiveDropdownId(isDropdownOpen ? null : task.id);
                               }}
-                              disabled={updatingId === task.id}
+                              disabled={canEdit === false || updatingId === task.id}
                               className={`w-full px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer shadow-2xs transition-all overflow-hidden ${statusInfo.badgeClass}`}
                             >
                               <span className="flex items-center gap-1.5 min-w-0 truncate">

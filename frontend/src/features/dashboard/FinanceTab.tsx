@@ -1,4 +1,5 @@
-import type { RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { Wallet } from 'lucide-react';
 import { DataLoading } from '@/components/DataLoading';
 import { useEffect, useState } from 'react';
 import {
@@ -18,14 +19,15 @@ import { apiClient } from '@/api/client';
 import { formatCurrency, formatCurrencyShort, formatShortDate } from '@/utils/format';
 import type { FinanceData } from '@/types';
 
-export function FinanceTab({ renderHeader }: { renderHeader?: RenderWorkspaceHeader }) {
+export function FinanceTab({ onHome }: { onHome?: () => void }) {
   const [period, setPeriod] = useState('month');
   return <div className="space-y-4">
-    {renderHeader?.(undefined, { filters: <Select ariaLabel="Период финансов" className="workspace-filter" value={period} onChange={setPeriod} options={[
+    <PageHeader eyebrow="ФИНАНСЫ" title="Финансы" icon={<Wallet size={15} />} onHome={onHome}
+      description="Движение денег, поступления и расходы." controls={<Select ariaLabel="Период финансов" className="workspace-filter" value={period} onChange={setPeriod} options={[
       { value: 'month', label: 'Этот месяц' },
       { value: 'quarter', label: 'Последние 90 дней' },
       { value: 'year', label: 'Этот год' },
-    ]} /> })}
+    ]} />} />
     <FinancePeriod key={period} period={period} />
   </div>;
 }

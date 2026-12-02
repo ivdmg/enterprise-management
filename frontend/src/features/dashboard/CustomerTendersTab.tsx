@@ -1,10 +1,12 @@
-import { WorkspacePageHeader, WorkspacePageSearch } from '@/components/WorkspacePageHeader';
+import { FieldBeam } from '@/components/FieldBeam';
+import { Modal } from '@/components/Modal';
+import { PageHeader } from '@/components/PageHeader';
 import { Pagination } from '@/components/Pagination';
 import { motion, useReducedMotion } from 'motion/react';
 import { DataLoading } from '@/components/DataLoading';
 import { flattenDrive, useDriveCatalog } from '@/features/files/DriveCatalog';
 import { useAuth } from '@/context/AuthContext';
-import { ArrowRight, ArrowUpRight, CalendarClock, CircleAlert, Database, FileStack, FileText, Scale, Workflow } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarClock, CircleAlert, Database, FileStack, FileText, Scale, Search } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { apiClient } from '@/api/client';
 import { demoMode } from '@/api/mode';
@@ -24,7 +26,7 @@ type Signal = { kind: Exclude<Filter, 'all'>; label: string; date?: string };
 
 const labels = {
   summary: ['Где горит?', 'Сроки, документы и риски по контрактам.'],
-  registry: ['Контракты', 'Реестр контрактов, сроки исполнения и контроль документов.'],
+  registry: ['Договоры', 'Реестр договоров, сроки исполнения и контроль документов.'],
   sources: ['Источники данных', 'Подключённые листы и качество импорта.'],
 };
 const priority = (flags: { kind: Filter }[]) =>
@@ -37,14 +39,14 @@ const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB
 const day = 86_400_000;
 const OverviewCharts = lazy(() => import('./OverviewCharts').then(module => ({ default: module.OverviewCharts })));
 
-function field(row: SourceRow | null, index: number) {
+export function field(row: SourceRow | null, index: number) {
   const value = row?.values[index];
   if (value == null) return '';
   const text = String(value).trim();
   return text.startsWith('#') ? '' : text;
 }
 
-function dateValue(value: string) {
+export function dateValue(value: string) {
   const local = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
   if (local) value = `${local[3]}-${local[2]}-${local[1]}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -83,18 +85,20 @@ export function countContractsNeedingAttention(rows: CustomerTender[]) {
   return rows.filter(row => signals(row, today).length > 0).length;
 }
 
+const isGoogleSource = (href: string | null | undefined): href is string =>
+  !!href && /^https:\/\/(?:docs|drive)\.google\.com\//i.test(href);
+
 function SourceLink({ href }: { href: string | null | undefined }) {
-  if (!href || !/^https:\/\/(?:docs|drive)\.google\.com\//i.test(href)) return null;
+  if (!isGoogleSource(href)) return null;
   return <a className="workspace-sheet-link" href={href} target="_blank" rel="noreferrer">Открыть Google Таблицу <ArrowUpRight size={16} /></a>;
 }
 
-export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts, onOpenProcurement, onOpenFinance, updatedAt }: {
+export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts, onOpenFinance, updatedAt }: {
   view: TenderView;
   updatedAt?: string;
   onViewChange: (view: TenderView) => void;
   penalties: number | null;
   onOpenAlerts: () => void;
-  onOpenProcurement: () => void;
   onOpenFinance: () => void;
 }) {
   const { user } = useAuth();
@@ -112,6 +116,7 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ id: string; trigger: HTMLButtonElement } | null>(null);
   const [page, setPage] = useState(0);
   const [engineers, setEngineers] = useState<import('./EngineerDocumentsTab').EngineerRegister | null>(null);
   const [sync, setSync] = useState<DriveSyncStatus | null>(null);
@@ -129,6 +134,7 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
       setFocusedId(null);
     }
     setSearch('');
+    setDetail(null);
     setPage(0);
   }, [view]);
 
@@ -150,18 +156,9 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
   const criticalCount = count('critical');
   const attentionCount = records.filter(({ flags }) => flags.length > 0).length;
   const warningCountForFilter = records.filter(({ flags }) => flags.some(flag => flag.kind !== 'critical')).length;
-  const source = rows?.find(row => row.link)?.link;
+  const source = rows?.find(row => isGoogleSource(row.link))?.link;
   const syncedAt = Date.parse(sync?.last_synced_at ?? '');
   const registryCount = records.filter(({ row }) => row.registry).length;
-  const statusCounts = new Map<string, number>();
-  if (view === 'summary') for (const { row } of records) {
-    if (!row.registry) continue;
-    const status = field(row.registry, 16) || 'Без статуса';
-    statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
-  }
-  const statuses = [...statusCounts].sort((a, b) => b[1] - a[1]);
-  const statusChart = statuses.slice(0, 3).map(([name, value]) => ({ name, value }));
-  if (statuses.length > 3) statusChart.push({ name: 'Остальные', value: statuses.slice(3).reduce((sum, [, value]) => sum + value, 0) });
   const deadlineCount = records.filter(({ row }) => dateValue(field(row.registry, 18)) !== null).length;
   const monitoringCount = records.filter(({ row }) => row.monitoring).length;
   const warningCount = records.reduce((sum, { row }) => sum + Object.values(row.source_warnings ?? {}).reduce((n, warnings) => n + warnings.length, 0), 0);
@@ -185,13 +182,24 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
   }
 
   return <div key={view} className="workspace-reveal">
-    {view !== 'summary' && <WorkspacePageHeader title={labels[view][0]} description={view === 'sources' ? labels.sources[1] : undefined}
+    {view !== 'summary' && <PageHeader
+      eyebrow={view === 'registry' ? 'ДОГОВОРЫ' : 'КОНТРОЛЬ'}
+      title={labels[view][0]}
+      description={labels[view][1]}
       icon={view === 'registry' ? <FileStack size={15} /> : <Database size={15} />}
-      onHome={() => onViewChange('summary')}
-      actions={focusedId && view === 'registry' ? <button className="workspace-link" onClick={() => openContracts('all')}>Показать весь список</button> : undefined}
-      toolbar={{ source: source ?? undefined, updatedAt: sync?.last_synced_at ?? updatedAt,
-        count: view === 'registry' && rows ? filtered.length : undefined,
-        filters: view === 'registry' && rows && <Select ariaLabel="Фильтр по сигналам" className="workspace-filter" value={filter}
+      count={view === 'registry' && rows ? filtered.length : undefined}
+      source={source ? { href: source, label: 'Открыть таблицу' } : undefined}
+      updatedAt={sync?.last_synced_at ?? updatedAt}
+      onHome={view === 'registry' ? () => onViewChange('summary') : undefined}
+      controls={view === 'registry' && rows && rows.length > 0 ? <>
+        <FieldBeam className="workspace-search-beam">
+          <label className="workspace-search">
+            <Search size={18} />
+            <input aria-label="Поиск по записям" placeholder="Заказчик, город или номер"
+              value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} />
+          </label>
+        </FieldBeam>
+        <Select ariaLabel="Фильтр по сигналам" className="workspace-filter" value={filter}
           triggerBadges={[
             ...(criticalCount ? [{ tone: 'danger' as const, count: criticalCount }] : []),
             ...(warningCountForFilter ? [{ tone: 'warning' as const, count: warningCountForFilter }] : []),
@@ -200,10 +208,10 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
             const total = value === 'all' ? attentionCount : count(value);
             return { value, label: filters[value], badge: total ? { count: total, tone: value === 'critical' ? 'danger' : 'warning' } : undefined };
           })}
-          onChange={value => { setFilter(value as Filter); setFocusedId(null); setPage(0); }} />,
-        search: view === 'registry' && rows && <WorkspacePageSearch label="Поиск по записям" placeholder="Заказчик, город или номер"
-          value={search} onChange={value => { setSearch(value); setPage(0); }} />,
-      }} />}
+          onChange={value => { setFilter(value as Filter); setFocusedId(null); setPage(0); }} />
+        {focusedId && <button className="workspace-link workspace-contract-reset" onClick={() => openContracts('all')}>Показать весь список</button>}
+      </> : undefined}
+    />}
 
     {error ? <div className="workspace-panel" role="alert">{error} <button className="workspace-link" onClick={() => { setError(''); setRequest(value => value + 1); }}>Повторить</button></div>
       : rows === null ? <DataLoading className="workspace-panel" />
@@ -233,7 +241,7 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
           ))}
         </motion.div>
         <Suspense fallback={<DataLoading className="workspace-panel mt-4" />}>
-          <OverviewCharts statuses={statusChart} onFinance={onOpenFinance} onRegistry={() => onViewChange('registry')}
+          <OverviewCharts onFinance={onOpenFinance}
             obligations={records.flatMap(({ row, flags }) => {
               const signal = flags.find(flag => flag.date);
               return signal?.date ? [{
@@ -244,14 +252,6 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
             }).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4)}
             onMonitoring={() => openContracts('all')} />
         </Suspense>
-        <div className="workspace-section-heading workspace-section-spaced"><h2>Контроль данных</h2></div>
-        <div className="workspace-overview">
-          <section className="workspace-panel"><FileText size={20} /><h2>Проверить документы</h2><p>{count('review')} записей с отметкой о работах и пустыми полями документов</p><button className="workspace-link" onClick={() => openContracts('review')}>К записям <ArrowRight size={16} /></button></section>
-          <section className="workspace-panel"><Workflow size={20} /><h2>Контракты</h2><p>{registryCount} записей в реестре · {monitoringCount} в мониторинге</p><button className="workspace-link" onClick={() => onViewChange('registry')}>К карточкам контрактов <ArrowRight size={16} /></button></section>
-          <section className="workspace-panel"><Database size={20} /><h2>Качество данных</h2><p>{warningCount ? `Строк с ошибкой формулы в номере: ${warningCount}` : 'Ошибок формул в импортируемых номерах нет'}</p><button className="workspace-link" onClick={() => onViewChange('sources')}>Об источнике <ArrowRight size={16} /></button></section>
-        </div>
-        <div className="workspace-section-heading workspace-section-spaced"><h2>Операции</h2></div>
-        <section className="workspace-panel mt-4"><h2>Снабжение и закупки</h2><p>Счета на оплате с просроченной или близкой датой поставки.</p><button className="workspace-link" onClick={onOpenProcurement}>К счетам с риском по сроку <ArrowRight size={16} /></button></section>
       </> : view === 'sources' ? <div className="workspace-sources">{(demoMode || tenderSource) && <section className="workspace-panel">
         <Database size={24} /><h2>{demoMode ? 'Учебный реестр' : tenderSource?.name}</h2>
         <p>{demoMode ? 'Синтетические данные в браузере. Google Drive в этом режиме отключён.' : 'Связь по внутреннему номеру. Изменения вносятся в исходный документ.'}</p>
@@ -296,20 +296,36 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
             const city = field(row.registry, 3) || field(row.monitoring, 3);
             const deadline = dateValue(field(row.registry, 18));
             const workNotes = [4, 11, 18].map(index => field(row.monitoring, index)).filter(Boolean);
-            return <article className="workspace-panel workspace-record" data-attention={flags.length ? (priority(flags) === 0 ? 'danger' : 'warning') : undefined} key={row.id}>
-              <div className="workspace-record-meta">№ {row.number}{city && ` · ${city}`}</div>
-              <h2>{work || customer || 'Запись без названия'}</h2>
+            const title = work || customer || 'Запись без названия';
+            const metadata = <div className="workspace-record-meta flex flex-wrap items-center gap-2">
+              <span>№ {row.number}{city && ` · ${city}`}</span>
+              {isGoogleSource(row.link) && <a href={row.link} target="_blank" rel="noreferrer"
+                aria-label={`Открыть источник договора № ${row.number}`} title="Источник в Google Таблице">
+                <ArrowUpRight size={16} />
+              </a>}
+            </div>;
+            const facts = <dl className="workspace-facts">
+              <div><dt>Статус</dt><dd>{field(row.registry, 16) || 'Не указан'}</dd></div>
+              <div><dt>Срок исполнения</dt><dd>{deadline === null ? 'Не указан' : dateFormat.format(deadline)}</dd></div>
+              <div><dt>Сумма контракта</dt><dd>{row.amount === null ? 'Не указана' : money.format(row.amount)}</dd></div>
+              {row.curator && <div><dt>Куратор</dt><dd>{row.curator}</dd></div>}
+              {row.monitoring && <div><dt>Отметки о работах</dt><dd>{workNotes.length ? workNotes.join(', ') : 'Не указаны'}</dd></div>}
+            </dl>;
+            return <article className="workspace-panel workspace-record" key={row.id}>
+              {metadata}
+              <h2>{title}</h2>
               {work && customer && <p>{customer}</p>}
               {flags.map(flag => <span key={flag.kind} className={`workspace-badge ${flag.kind}`}>{flag.label}</span>)}
-              <dl className="workspace-facts">
-                <div><dt>Статус</dt><dd>{field(row.registry, 16) || 'Не указан'}</dd></div>
-                <div><dt>Срок исполнения</dt><dd>{deadline === null ? 'Не указан' : dateFormat.format(deadline)}</dd></div>
-                <div><dt>Сумма контракта</dt><dd>{row.amount === null ? 'Не указана' : money.format(row.amount)}</dd></div>
-                {row.curator && <div><dt>Куратор</dt><dd>{row.curator}</dd></div>}
-                {row.monitoring && <div><dt>Отметки о работах</dt><dd>{workNotes.length ? workNotes.join(', ') : 'Не указаны'}</dd></div>}
-              </dl>
-
-              <SourceLink href={row.link} />
+              <button type="button" className="workspace-link workspace-contract-open" aria-haspopup="dialog"
+                aria-label={`Открыть карточку: ${title}`} onClick={event => setDetail({ id: row.id, trigger: event.currentTarget })}>
+                Открыть карточку <ArrowRight size={16} />
+              </button>
+              <Modal isOpen={detail?.id === row.id} onClose={() => setDetail(null)} title={title} returnFocusTo={detail?.trigger}>
+                {metadata}
+                {work && customer && <p>{customer}</p>}
+                {facts}
+                <SourceLink href={row.link} />
+              </Modal>
             </article>;
           })}
         </div>

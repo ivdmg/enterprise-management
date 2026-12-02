@@ -1,7 +1,9 @@
-import { WorkspacePageHeader, type RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import type { RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
+import { useNavigate } from 'react-router-dom';
 import { DataLoading } from '@/components/DataLoading';
 import { FieldBeam } from '@/components/FieldBeam';
-import { Bell, Building2, CircleUserRound, Database, FileStack, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, Truck, Wallet, Workflow, Package, Search, FlaskConical, ChevronRight, ChevronDown, ExternalLink, Upload, UsersRound } from 'lucide-react';
+import { Bell, CalendarDays, CircleUserRound, Database, FileStack, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, Wallet, Workflow, FolderOpen, Search, FlaskConical, ChevronRight, UsersRound } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
@@ -14,72 +16,57 @@ import { AlertsDrawer, isContractPenalty } from '@/features/alerts/AlertsDrawer'
 import { apiClient, clearSectionData } from '@/api/client';
 import { demoMode } from '@/api/mode';
 import { Modal } from '@/components/Modal';
-import { CompanySources } from '@/features/company/CompanySources';
 import type { CompanyModule } from '@/features/company/ClientRoot';
 import type { DriveSyncStatus } from '@/types';
 import './workspace.css';
 
 const sections = [
   { title: 'Контроль', items: [
-    { id: 'summary', label: 'Где горит?', icon: LayoutDashboard, description: 'Сроки и обязательства, которые стоит проверить в первую очередь.' },
-    { id: 'registry', label: 'Контракты', icon: FileStack, description: 'Реестр контрактов, сроки исполнения и контроль документов.' },
-    { id: 'engineers', label: 'Документы инженеров', icon: UsersRound, description: 'Удостоверения, отметки в реестре и даты, требующие проверки.' },
+    { id: 'summary', label: 'Обзор', icon: LayoutDashboard, description: 'Сводка по финансам, срокам и документам.' },
+    { id: 'calendar', label: 'Календарь', icon: CalendarDays, description: 'Сроки договоров, платежей, документов и поручений.' },
+    { id: 'registry', label: 'Договоры', icon: FileStack, description: 'Реестр договоров, сроки исполнения и контроль документов.' },
   ] },
-  { title: 'Операции', items: [
-    { id: 'projects', label: 'Тендеры и объекты', icon: Building2, description: 'Этапы контрактов и сроки банковских гарантий.' },
+  { title: 'Ресурсы', items: [
     { id: 'finance', label: 'Финансы', icon: Wallet, description: 'Движение денег, поступления и расходы.' },
-    { id: 'procurement', label: 'Снабжение и закупки', icon: Package, description: 'Счета, материалы и движение поставок.' },
-    { id: 'dispatch', label: 'Диспетчерская', icon: Truck, description: 'Состояние техники и журнал происшествий.' },
-    { id: 'tasks', label: 'Смарт-реестр задач', icon: ListChecks, description: 'Поручения, сроки и ответственные по объектам.' },
+    { id: 'engineers', label: 'Документы инженеров', icon: UsersRound, description: 'Удостоверения, допуски и сроки действия.' },
+    { id: 'tasks', label: 'Процессы', icon: ListChecks, description: 'Поручения, сроки и ответственные.' },
   ] },
   { title: 'Данные', items: [
-    { id: 'sources', label: 'Источники данных', icon: Database, description: 'Подключённые листы и качество импорта.' },
-    { id: 'files', label: 'Файлы и интеграция', icon: FileStack, description: 'Файлы компании, импорт и передача отчётов.' },
+    { id: 'files', label: 'Файлы и папки', icon: FolderOpen, description: 'Папки и документы компании.' },
     { id: 'settings', label: 'Настройки', icon: Settings, description: 'Профиль компании и настройки интеграций.' },
   ] },
 ] as const;
 
-type Section = typeof sections[number]['items'][number]['id'];
+const navigation = sections.flatMap(group => [...group.items]);
+type Section = typeof navigation[number]['id'];
 const moduleIds: Record<Section, string> = {
-  summary: 'overview', registry: 'contracts', engineers: 'engineer_documents',
-  projects: 'projects', finance: 'finance', procurement: 'procurement', dispatch: 'dispatch',
-  tasks: 'tasks', sources: 'sources', files: 'files', settings: 'settings',
+  summary: 'overview', calendar: 'calendar', registry: 'contracts', engineers: 'engineer_documents',
+  finance: 'finance', tasks: 'tasks', files: 'files', settings: 'settings',
 };
-const customerViews: readonly Section[] = ['summary', 'registry', 'sources'];
 const QuickActions = lazy(() => import('@/components/QuickActions'));
 const loadSection = {
+  calendar: () => import('@/features/dashboard/CalendarTab').then(module => ({ default: module.CalendarTab })),
   engineers: () => import('@/features/dashboard/EngineerDocumentsTab').then(module => ({ default: module.EngineerDocumentsTab })),
-  projects: () => import('@/features/dashboard/ProjectsTab').then(module => ({ default: module.ProjectsTab })),
   finance: () => import('@/features/dashboard/FinanceTab').then(module => ({ default: module.FinanceTab })),
-  procurement: () => import('@/features/procurement/ProcurementTab').then(module => ({ default: module.ProcurementTab })),
-  dispatch: () => import('@/features/dispatch/DispatchTab').then(module => ({ default: module.DispatchTab })),
   tasks: () => import('@/features/tasks/TasksTab').then(module => ({ default: module.TasksTab })),
   files: () => import('@/features/files/FilesTab').then(module => ({ default: module.FilesTab })),
   settings: () => import('@/features/settings/SettingsTab').then(module => ({ default: module.SettingsTab })),
 };
+const CalendarTab = lazy(loadSection.calendar);
 const EngineerDocumentsTab = lazy(loadSection.engineers);
-const ProjectsTab = lazy(loadSection.projects);
 const FinanceTab = lazy(loadSection.finance);
-const ProcurementTab = lazy(loadSection.procurement);
-const DispatchTab = lazy(loadSection.dispatch);
 const TasksTab = lazy(loadSection.tasks);
 const FilesTab = lazy(loadSection.files);
 const SettingsTab = lazy(loadSection.settings);
-const prefetchOrder: readonly Section[] = ['registry', 'finance', 'engineers', 'summary', 'projects', 'procurement', 'dispatch', 'tasks', 'sources', 'files', 'settings'];
+const prefetchOrder: readonly Section[] = ['registry', 'calendar', 'summary', 'finance', 'engineers', 'tasks', 'files', 'settings'];
 
 function prefetchSection(view: Section, canEdit: boolean, showDrive: boolean) {
   switch (view) {
     case 'summary': return Promise.allSettled([apiClient.getCustomerTenders(), apiClient.getFinanceData('month')]);
     case 'registry': return Promise.allSettled([apiClient.getCustomerTenders()]);
-    case 'sources': return Promise.allSettled([
-      apiClient.getCustomerTenders(),
-      ...(canEdit && !demoMode ? [apiClient.getDriveCatalog(), apiClient.getEngineerDocuments()] : []),
-    ]);
+    case 'calendar': return Promise.allSettled([loadSection.calendar()]);
     case 'engineers': return Promise.allSettled(canEdit && !demoMode ? [loadSection.engineers(), apiClient.getEngineerDocuments()] : []);
-    case 'projects': return Promise.allSettled([loadSection.projects(), apiClient.getProjects()]);
     case 'finance': return Promise.allSettled([loadSection.finance(), apiClient.getFinanceData('month')]);
-    case 'procurement': return Promise.allSettled([loadSection.procurement(), apiClient.getProcurementItems()]);
-    case 'dispatch': return Promise.allSettled([loadSection.dispatch(), apiClient.getDispatchRecords()]);
     case 'tasks': return Promise.allSettled([loadSection.tasks(), apiClient.getTasks()]);
     case 'files': return Promise.allSettled([loadSection.files(), apiClient.getFiles(), ...(showDrive ? [apiClient.getDriveCatalog()] : [])]);
     case 'settings': return Promise.allSettled([loadSection.settings(), apiClient.getTelegramSettings()]);
@@ -90,7 +77,7 @@ const formatSync = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'sh
 function readSection(): Section {
   const hash = window.location.hash.slice(1).split('?')[0];
   if (hash === 'monitoring') return 'registry';
-  return sections.flatMap(group => [...group.items]).find(item => item.id === hash)?.id ?? 'summary';
+  return navigation.find(item => item.id === hash)?.id ?? 'summary';
 }
 
 interface AppProps {
@@ -104,23 +91,18 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
   const { isDark, toggle } = useTheme();
   const [legacyView, setView] = useState(readSection);
   const allowedSections = allowedModules && new Map(allowedModules.map(module => [module.id, module]));
-  const isAllowed = (id: Section) => !allowedSections || allowedSections.has(moduleIds[id]);
-  const labelFor = (id: Section, fallback: string) => allowedSections?.get(moduleIds[id])?.label ?? fallback;
-  const menuSections = sections.flatMap(group => [...group.items]).filter(item => isAllowed(item.id));
-  if (allowedSections) {
-    menuSections.sort((a, b) => (allowedSections.get(moduleIds[a.id])?.order ?? 0)
-      - (allowedSections.get(moduleIds[b.id])?.order ?? 0));
-  }
-  const requestedView = sections.flatMap(group => [...group.items]).find(item => moduleIds[item.id] === requestedModule)?.id;
+  const routerNavigate = useNavigate();
+  const isAllowed = (id: Section) => !allowedSections || (id === 'calendar'
+    ? (['registry', 'finance', 'engineers', 'tasks'] as const).some(source => allowedSections.has(moduleIds[source]))
+    : allowedSections.has(moduleIds[id]));
+  const menuSections = navigation.filter(item => isAllowed(item.id));
+  const requestedView = navigation.find(item => moduleIds[item.id] === requestedModule)?.id;
   const view = companyBase
     ? requestedModule ? requestedView : window.location.hash ? legacyView : menuSections[0]?.id
     : legacyView;
   const hasView = !!view && isAllowed(view);
   const activeView = view ?? 'summary';
-  const linkTo = (id: Section, due = false) => companyBase
-    ? `${companyBase}/m/${moduleIds[id]}${due ? '#procurement?due' : ''}`
-    : `#${id}`;
-  const [procurementDue, setProcurementDue] = useState(() => window.location.hash === '#procurement?due');
+  const linkTo = (id: Section) => companyBase ? `${companyBase}/m/${moduleIds[id]}` : `#${id}`;
   const [sidebar, setSidebar] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -136,17 +118,17 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
   const [attention, setAttention] = useState<Partial<Record<Section, number>>>({});
   const watchEngineers = !demoMode && isAllowed('engineers') && (user?.role === 'manager' || user?.role === 'admin');
   const watchContracts = isAllowed('registry');
-  const watchProcurement = isAllowed('procurement');
-  const watchDispatch = isAllowed('dispatch');
   const watchTasks = isAllowed('tasks');
-  const canEdit = allowedSections
-    ? !!allowedSections.get(moduleIds[activeView])?.permissions.includes(moduleIds[activeView] + '.write')
+  const canWrite = (id: Section) => allowedSections
+    ? !!allowedSections.get(moduleIds[id])?.permissions.includes(moduleIds[id] + '.write')
     : user?.role === 'admin' || user?.role === 'manager';
-  const showDrive = !companyBase && canEdit && !demoMode && sync?.drive_mode !== 'mock';
+  const canEdit = canWrite(activeView);
+  const canManageFiles = canWrite('files');
+  const showDrive = !companyBase && canManageFiles && !demoMode && sync?.drive_mode !== 'mock';
   const currentView = useRef(activeView);
   const currentToken = useRef(tokens?.access_token);
   const prefetchRun = useRef<AbortController | null>(null);
-  const section = sections.flatMap(group => [...group.items]).find(item => item.id === activeView)!;
+  const section = navigation.find(item => item.id === activeView) ?? navigation[0];
 
   useEffect(() => { currentView.current = activeView; }, [activeView]);
   useEffect(() => { currentToken.current = tokens?.access_token; }, [tokens?.access_token]);
@@ -166,14 +148,6 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
       ]).then(([data, module]) => update('engineers', module.countPeopleWithDocumentAlerts(data.register))).catch(() => {});
       if (watchContracts) void apiClient.getCustomerTenders()
         .then(rows => update('registry', countContractsNeedingAttention(rows))).catch(() => {});
-      if (watchProcurement) void Promise.all([
-        apiClient.getProcurementItems(), import('@/features/procurement/ProcurementTab'),
-      ]).then(([items, module]) => {
-        const deadline = module.deliveryRiskDeadline();
-        update('procurement', items.filter(item => module.hasDeliveryRisk(item, deadline)).length);
-      }).catch(() => {});
-      if (watchDispatch) void apiClient.getDispatchRecords()
-        .then(rows => update('dispatch', rows.filter(row => row.status === 'repair' || row.status === 'downtime').length)).catch(() => {});
       if (watchTasks) void apiClient.getTasks()
         .then(rows => update('tasks', rows.filter(row => row.status === 'overdue' ||
           (row.status !== 'approved_closed' && row.days_remaining != null && row.days_remaining < 0)).length)).catch(() => {});
@@ -181,7 +155,7 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [isAuthenticated, user, activeView, version, watchEngineers, watchContracts, watchProcurement, watchDispatch, watchTasks]);
+  }, [isAuthenticated, user, activeView, version, watchEngineers, watchContracts, watchTasks]);
 
   useEffect(() => {
     if (!isAuthenticated || !user || manualSync || demoMode || companyBase) return;
@@ -200,7 +174,6 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
   useEffect(() => {
     const onHashChange = () => {
       setView(readSection());
-      setProcurementDue(window.location.hash === '#procurement?due');
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -253,19 +226,15 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
     };
   }, [sidebar]);
 
-  function navigate(next: Section, due = false) {
+  function navigate(next: Section) {
     if (!isAllowed(next)) return;
     if (companyBase) {
-      window.location.assign(linkTo(next, due));
-      return;
-    }
-    const hash = next === 'procurement' && due ? 'procurement?due' : next;
-    if (window.location.hash !== `#${hash}`) {
-      window.location.hash = hash;
+      void routerNavigate(linkTo(next));
+    } else if (window.location.hash !== `#${next}`) {
+      window.location.hash = next;
       setView(next);
-      setProcurementDue(due);
-      window.scrollTo(0, 0);
     }
+    window.scrollTo(0, 0);
     setSidebar(false);
   }
 
@@ -303,37 +272,40 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
   const isSyncing = manualSync || sync?.status === 'syncing';
   const lastSync = Date.parse(sync?.last_synced_at ?? '');
   const syncLabel = sync?.status === 'syncing' ? 'Идёт импорт' : sync?.status === 'error' ? 'Ошибка импорта' : Number.isFinite(lastSync) ? formatSync.format(lastSync) : 'Google Drive';
-  const customerView = hasView && customerViews.includes(activeView) && !(companyBase && activeView === "sources");
+  const customerView = hasView && (activeView === 'summary' || activeView === 'registry');
+  const updatedAt = sync?.last_synced_at ?? undefined;
+  const goHome = isAllowed('summary') ? () => navigate('summary') : undefined;
 
   const renderPageHeader: RenderWorkspaceHeader = (actions, toolbar, summary) =>
-    <WorkspacePageHeader title={section.label} icon={<section.icon size={15} />} description={['projects', 'finance', 'procurement', 'dispatch', 'tasks'].includes(activeView) ? undefined : section.description}
-      actions={actions} toolbar={toolbar} summary={summary} onHome={() => navigate('summary')} />;
+    <PageHeader title={section.label} icon={<section.icon size={15} />} description={section.description}
+      summary={summary} count={toolbar?.count} controls={<>{toolbar?.search}{toolbar?.filters}{actions}</>}
+      updatedAt={toolbar?.updatedAt} onHome={goHome} />;
 
   function renderSection() {
     switch (activeView) {
-      case 'engineers': return demoMode ? <p>Реестр доступен в рабочей организации.</p> : canEdit ? <EngineerDocumentsTab refreshAt={sync?.last_synced_at} onHome={() => navigate('summary')} /> : <p>Раздел доступен руководителям организации.</p>;
-      case 'projects': return <ProjectsTab renderHeader={renderPageHeader} />;
-      case 'finance': return <FinanceTab renderHeader={renderPageHeader} />;
-      case 'procurement': return <ProcurementTab key={String(procurementDue)} dueOnly={procurementDue} renderHeader={renderPageHeader} />;
-      case 'dispatch': return <DispatchTab renderHeader={renderPageHeader} driveLink={demoMode ? undefined : sync?.root_folder_link} />;
-      case 'tasks': return <TasksTab renderHeader={renderPageHeader} />;
-      case 'files': return <FilesTab showDrive={showDrive} onFileSelect={canEdit ? (id, name) => setMapping({ id, name }) : undefined} />;
-      case 'settings': return <SettingsTab />;
-      case 'sources': return companyBase ? <CompanySources /> : null;
+      case 'calendar': return <CalendarTab onHome={goHome} updatedAt={updatedAt} driveLink={sync?.root_folder_link}
+        canReadContracts={isAllowed('registry')} canReadEngineers={watchEngineers}
+        canReadTasks={isAllowed('tasks')} canReadFinance={isAllowed('finance')} canCreateTasks={canWrite('tasks')} />;
+      case 'engineers': return demoMode ? <p>Реестр доступен в рабочей организации.</p> : canEdit ? <EngineerDocumentsTab refreshAt={updatedAt} onHome={goHome} /> : <p>Раздел доступен руководителям организации.</p>;
+      case 'finance': return <FinanceTab onHome={goHome} />;
+      case 'tasks': return <TasksTab renderHeader={renderPageHeader} canEdit={companyBase ? canEdit : undefined} />;
+      case 'files': return <FilesTab showDrive={showDrive} driveLink={sync?.root_folder_link} updatedAt={updatedAt} onHome={goHome}
+        onUpload={!companyBase && canManageFiles ? () => setUpload('file') : undefined}
+        onFileSelect={canManageFiles ? (id, name) => setMapping({ id, name }) : undefined} />;
+      case 'settings': return <SettingsTab onHome={goHome} canEdit={canEdit} />;
       default: return null;
     }
   }
 
   return (
-    <div className="workspace" data-sidebar={sidebar ? 'open' : 'closed'}>
+    <div className="workspace" data-workspace-redesign data-sidebar={sidebar ? 'open' : 'closed'}>
       <header className="workspace-topbar">
         <div className="workspace-topbar-strip"><div className="workspace-topbar-start">
-          <a href={companyBase ?? "#summary"} className="workspace-brand" aria-label="Enterprise Hub — обзор" onClick={event => { if (companyBase) return; event.preventDefault(); navigate('summary'); }}>
+          <a href={companyBase ?? "#summary"} className="workspace-brand" aria-label="Система мониторинга предприятия — обзор" onClick={event => { if (companyBase) return; event.preventDefault(); navigate('summary'); }}>
             <span className="workspace-brand-mark"><Workflow size={18} />
 
-            </span><strong>Enterprise Hub</strong>
+            </span><strong>Система мониторинга предприятия</strong>
           </a>
-          <span className="workspace-current"><ChevronRight size={13} />{labelFor(section.id, section.label)}</span>
         </div>
         <div className="workspace-topbar-actions">
           {syncMessage && <span className="workspace-sync-result" role="status" title={syncMessage}>{syncMessage}</span>}
@@ -351,6 +323,7 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
             onClick={() => setShowAlerts(current => current === 'all' ? null : 'all')}
             title="Уведомления" aria-label={alertCount ? `Уведомления: ${alertCount}` : "Уведомления"} aria-controls="workspace-alerts"
             aria-expanded={showAlerts !== null}><Bell size={18} />{alertCount > 0 && <small className="workspace-attention-count" aria-hidden="true">{alertCount > 99 ? "99+" : alertCount}</small>}</button>}
+          {isAllowed('settings') && <button className="workspace-icon-button" onClick={() => navigate('settings')} title="Настройки" aria-label="Настройки"><Settings size={18} /></button>}
           <button className="workspace-icon-button" onClick={toggle} title={isDark ? 'Светлая тема' : 'Тёмная тема'} aria-label={isDark ? 'Светлая тема' : 'Тёмная тема'}>{isDark ? <Sun size={18} /> : <Moon size={18} />}</button>
           <button className="workspace-profile-trigger" type="button" popoverTarget="workspace-profile" aria-label="Меню профиля" title="Меню профиля">{user?.full_name?.trim().charAt(0) || 'Р'}</button>
           <div id="workspace-profile" popover="auto" className="workspace-profile">
@@ -363,34 +336,15 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
         </div>
         </div>
         <nav className="workspace-tabs" aria-label="Быстрый доступ к разделам"><div className="workspace-tabs-title"><strong>Панель руководителя</strong></div>
-          {[
-            { label: 'Обзор', ids: ['summary'] },
-            { label: 'Контракты', ids: ['registry', 'projects'] },
-            { label: 'Финансы', ids: ['finance'] },
-            { label: 'Операции', ids: ['procurement', 'dispatch', 'tasks', ...(!demoMode && canEdit ? ['engineers'] : [])] },
-            { label: 'Данные', ids: ['sources', 'files', 'settings'] },
-          ].map(({ label, ids }, index) => {
-            const items = menuSections.filter(item => ids.includes(item.id));
-            if (!items.length) return null;
-            const active = items.some(item => item.id === view);
-            if (items.length === 1) {
-              const { id, label: sectionLabel } = items[0];
-              return <a key={label} href={linkTo(id)} aria-current={active ? 'page' : undefined} onClick={event => { if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); navigate(id); }}>{labelFor(id, companyBase ? sectionLabel : label)}</a>;
-            }
-            const menuId = `workspace-nav-${index}`;
-            const anchor = `--${menuId}`;
-            return <div key={label} className="workspace-nav-popover">
-              <button type="button" className="workspace-nav-trigger" data-active={active} popoverTarget={menuId} style={{ anchorName: anchor } as CSSProperties}>{label}<ChevronDown size={13} /></button>
-              <div id={menuId} popover="auto" className="workspace-nav-menu" style={{ positionAnchor: anchor } as CSSProperties}>
-                {items.map(({ id, label, icon: Icon }) =>
-                  <button key={id} type="button" aria-current={view === id ? 'page' : undefined} popoverTarget={menuId} popoverTargetAction="hide" onClick={() => navigate(id)}><Icon size={16} />{labelFor(id, label)}</button>,
-                )}
-              </div>
-            </div>;
-          })}
-          {(!companyBase && (canEdit || sync?.root_folder_link)) && <Suspense fallback={null}><QuickActions
-            onUpload={canEdit ? () => setUpload('file') : undefined}
-            onAccounting={canEdit && (demoMode || sync?.drive_mode === 'mock') ? () => setUpload('accounting') : undefined}
+          {menuSections.map(({ id, label }) => <a key={id} href={linkTo(id)} aria-current={view === id ? 'page' : undefined}
+            onClick={event => {
+              if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              navigate(id);
+            }}>{label}</a>)}
+          {(!companyBase && (canManageFiles || sync?.root_folder_link)) && <Suspense fallback={null}><QuickActions
+            onUpload={canManageFiles ? () => setUpload('file') : undefined}
+            onAccounting={canManageFiles && (demoMode || sync?.drive_mode === 'mock') ? () => setUpload('accounting') : undefined}
             driveLink={demoMode ? undefined : sync?.root_folder_link}
           /></Suspense>}
         </nav>
@@ -410,11 +364,11 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
           <CircleUserRound size={19} aria-hidden="true" />
         </button>
         <nav aria-label="Разделы">
-          {(allowedSections ? [{ title: 'Разделы', items: menuSections }] : sections).map(group => <div className="workspace-nav-group" key={group.title}>
+          {sections.filter(group => group.items.some(item => isAllowed(item.id))).map(group => <div className="workspace-nav-group" key={group.title}>
             <p>{group.title}</p>
-            {group.items.map(({ id, label, icon: Icon }) => {
+            {group.items.filter(item => isAllowed(item.id)).map(({ id, label, icon: Icon }) => {
               const count = attention[id] ?? 0;
-              const name = labelFor(id, label);
+              const name = label;
               const description = count ? `Требуют внимания: ${count}` : undefined;
               return <a key={id} href={linkTo(id)} aria-label={name} aria-description={description}
                 title={description ? `${name} · ${description}` : name} aria-current={view === id ? 'page' : undefined}
@@ -427,23 +381,20 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
         </nav>
       </aside>
       <main className="workspace-main" data-view={view}>
-        {!hasView ? <p>Раздел недоступен. Выберите доступный раздел в меню.</p> : customerView ? <CustomerTendersTab key={version} updatedAt={sync?.last_synced_at ?? undefined} view={view as TenderView} onViewChange={navigate} penalties={penalties} onOpenAlerts={() => setShowAlerts('penalties')} onOpenProcurement={() => navigate('procurement', true)} onOpenFinance={() => navigate('finance')} />
-          : <>
-              {view === 'files' ? renderPageHeader(<>
-                {!demoMode && canEdit && sync?.root_folder_link && <a className="workspace-catalog-button" href={sync.root_folder_link} target="_blank" rel="noreferrer"><ExternalLink size={16} />Папка Google Диска</a>}
-                {canEdit && <button type="button" className="workspace-catalog-button" onClick={() => setUpload('file')}><Upload size={16} />Загрузить файл</button>}
-              </>) : (view === 'settings' || (view === 'sources' && companyBase) || (view === 'engineers' && (demoMode || !canEdit))) && renderPageHeader()}
-              <div key={`${view}-${version}`} className="workspace-module workspace-reveal"><Suspense fallback={<DataLoading />}>{renderSection()}</Suspense></div>
-            </>}
+        {!hasView ? <p>Раздел недоступен. Выберите доступный раздел в меню.</p> : customerView
+          ? <CustomerTendersTab key={version} updatedAt={updatedAt} view={activeView as TenderView}
+              onViewChange={next => { if (next !== 'sources') navigate(next); }} penalties={penalties}
+              onOpenAlerts={() => setShowAlerts('penalties')} onOpenFinance={() => navigate('finance')} />
+          : <div key={`${view}-${version}`} className="workspace-module workspace-reveal"><Suspense fallback={<DataLoading />}>{renderSection()}</Suspense></div>}
       </main>
-      <FileUploadModal isOpen={canEdit && upload === 'file'} onClose={() => setUpload(null)} onUploadComplete={data => { setUpload(null); if (data.status === 'awaiting_confirmation') setMapping({ id: data.file_id, name: data.original_name }); setVersion(value => value + 1); }} />
-      <AccountantUploadModal isOpen={canEdit && upload === 'accounting'} onClose={() => setUpload(null)} onUploadSuccess={() => { setUpload(null); setVersion(value => value + 1); navigate('tasks'); }} />
-      <MappingDrawer isOpen={canEdit && mapping !== null} onClose={() => { setMapping(null); setVersion(value => value + 1); }} fileId={mapping?.id ?? ''} fileName={mapping?.name ?? ''} />
+      <FileUploadModal isOpen={canManageFiles && upload === 'file'} onClose={() => setUpload(null)} onUploadComplete={data => { setUpload(null); if (data.status === 'awaiting_confirmation') setMapping({ id: data.file_id, name: data.original_name }); setVersion(value => value + 1); }} />
+      <AccountantUploadModal isOpen={canManageFiles && upload === 'accounting'} onClose={() => setUpload(null)} onUploadSuccess={() => { setUpload(null); setVersion(value => value + 1); navigate('tasks'); }} />
+      <MappingDrawer isOpen={canManageFiles && mapping !== null} onClose={() => { setMapping(null); setVersion(value => value + 1); }} fileId={mapping?.id ?? ''} fileName={mapping?.name ?? ''} />
       {searchOpen && <Modal isOpen title="Быстрый переход" onClose={() => { setSearchOpen(false); setQuery(''); }}>
         <div className="workspace-search-dialog">
           <FieldBeam className="workspace-search-beam"><label className="workspace-search"><Search size={18} /><input autoFocus aria-label="Поиск по разделам" placeholder="Например, финансы" value={query} onChange={event => setQuery(event.target.value)} /></label></FieldBeam>
           <div className="workspace-search-results">
-            {sections.flatMap(group => [...group.items]).filter(item => (item.label + ' ' + item.description).toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))).map(({ id, label, icon: Icon }) =>
+            {menuSections.filter(item => (item.label + ' ' + item.description).toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))).map(({ id, label, icon: Icon }) =>
               <button key={id} onClick={() => { navigate(id); setSearchOpen(false); setQuery(''); }}><Icon size={17} />{label}<ChevronRight size={15} /></button>,
             )}
           </div>

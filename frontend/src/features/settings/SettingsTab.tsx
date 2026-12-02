@@ -11,6 +11,7 @@ import {
   Shield,
   Save,
 } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
 import { Card } from '@/components/Card';
 import { Button } from '@/components/Button';
 import { Badge } from '@/components/Badge';
@@ -25,8 +26,8 @@ const timeOptions = (length: number) => Array.from({ length }, (_, index) => {
 const hours = timeOptions(24);
 const minutes = timeOptions(60);
 
-export function SettingsTab() {
-  const { user } = useAuth();
+export function SettingsTab({ onHome, canEdit }: { onHome?: () => void; canEdit: boolean }) {
+  const { user, companyProfile } = useAuth();
   const [settings, setSettings] = useState<TelegramSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -60,7 +61,7 @@ export function SettingsTab() {
   };
 
   const handleSave = async () => {
-    if (!settings) return;
+    if (!settings || !canEdit) return;
     setSaving(true);
     try {
       await apiClient.updateTelegramSettings(settings);
@@ -83,7 +84,7 @@ export function SettingsTab() {
   if (!settings) return <p role="alert">Не удалось загрузить настройки.</p>;
 
   return (
-    <div className="workspace-settings-content space-y-6 max-w-4xl mx-auto">
+    <div className="workspace-settings-content space-y-6">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xl text-sm font-semibold transition-all">
@@ -92,15 +93,8 @@ export function SettingsTab() {
         </div>
       )}
 
-      {/* Header */}
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-main)] tracking-tight">
-          Настройки системы
-        </h1>
-        <p className="text-xs text-[var(--text-sub)] mt-1">
-          Управление профилем компании, интеграциями оповещений и правилами рисков
-        </p>
-      </div>
+      <PageHeader eyebrow="НАСТРОЙКИ" icon={<Shield size={15} />} title="Настройки" onHome={onHome}
+        description="Профиль компании, оповещения и правила рисков." />
 
       {/* Company & Profile Info */}
       <Card className="p-6">
@@ -124,7 +118,7 @@ export function SettingsTab() {
               Организация
             </label>
             <div className="px-3.5 py-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] font-medium text-[var(--text-main)]">
-              ООО «ГлавСтройИнжиниринг»
+              {companyProfile?.company.name ?? 'ООО «ГлавСтройИнжиниринг»'}
             </div>
           </div>
 
@@ -133,7 +127,7 @@ export function SettingsTab() {
               ИНН организации
             </label>
             <div className="px-3.5 py-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] font-mono text-[var(--text-main)]">
-              7701987654
+              {companyProfile ? '—' : '7701987654'}
             </div>
           </div>
 
@@ -151,12 +145,13 @@ export function SettingsTab() {
               Электронная почта
             </label>
             <div className="px-3.5 py-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] text-[var(--text-main)]">
-              {user?.email || 'director@glavstroy.ru'}
+              {user?.email || '—'}
             </div>
           </div>
         </div>
       </Card>
 
+      <fieldset disabled={!canEdit} className="space-y-6">
       {/* Telegram Integration */}
       <Card className="p-4 sm:p-6">
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between mb-5 pb-4 border-b border-[var(--card-border)]">
@@ -332,6 +327,7 @@ export function SettingsTab() {
         </div>
       </Card>
 
+      </fieldset>
     </div>
   );
 }
