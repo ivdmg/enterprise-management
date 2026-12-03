@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { FieldBeam } from '@/components/FieldBeam';
 import { Modal } from '@/components/Modal';
 import { PageHeader } from '@/components/PageHeader';
@@ -47,10 +47,10 @@ type CalendarProps = CalendarReadPermissions & {
 };
 
 const taskStatus: Record<TaskWorkflowStatus, string> = {
-  pending: 'Открыто',
+  pending: 'В работе',
   in_progress: 'В работе',
-  transferred_to_manager: 'На согласовании',
-  approved_closed: 'Закрыто',
+  transferred_to_manager: 'В работе',
+  approved_closed: 'Выполнено',
   overdue: 'Просрочено',
 };
 
@@ -297,8 +297,6 @@ export function CalendarTab({
             <input aria-label="Поиск по календарю" placeholder="Договор, сотрудник, контрагент" value={query} onChange={event => setQuery(event.target.value)} />
           </label>
         </FieldBeam>
-        {canReadTasks && <button type="button" className="workspace-icon-button" title="Обновить поручения"
-          aria-label="Обновить поручения" onClick={() => setRevision(value => value + 1)}><RefreshCw size={17} /></button>}
       </>}
       onHome={onHome}
     />
@@ -318,7 +316,6 @@ export function CalendarTab({
           <button type="button" className="workspace-icon-button" aria-label="Предыдущий месяц" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft size={17} /></button>
           <strong>{title.charAt(0).toUpperCase() + title.slice(1)}</strong>
           <button type="button" className="workspace-icon-button" aria-label="Следующий месяц" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight size={17} /></button>
-          <button type="button" className="calendar-today" onClick={() => setMonth(monthStart(new Date(`${today}T00:00:00Z`)))}>Сегодня</button>
         </div>
       </div>
       <div className="calendar-scroll">
@@ -348,8 +345,8 @@ export function CalendarTab({
       </div>
     </section>
 
-    <Modal isOpen={selectedDate !== null} onClose={() => { if (!saving) setSelectedDate(null); }} className="task-form-glass" size="lg"
-      returnFocusTo={dayTrigger}
+    <Modal isOpen={selectedDate !== null} onClose={() => { if (!saving) setSelectedDate(null); }} className="task-form-glass calendar-dialog" size="lg"
+      returnFocusTo={dayTrigger} recordLayout={false}
       title={selectedDate ? dayFormat.format(new Date(`${selectedDate}T00:00:00Z`)) : 'Событие'}>
       <div className="calendar-modal-tabs">
         <button type="button" data-active={modalTab === 'events' || undefined} disabled={saving} onClick={() => setModalTab('events')}>События</button>

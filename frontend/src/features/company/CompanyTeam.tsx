@@ -1,3 +1,4 @@
+import { FormSelect } from '@/components/FormSelect';
 import { useEffect, useState, type FormEvent } from 'react';
 import { companyRequest, CompanyRequestError } from '@/api/companySession';
 import { useAuth } from '@/context/AuthContext';
@@ -160,9 +161,9 @@ export function CompanyTeam({ base }: { base: string }) {
 
 function RoleSelect({ initial }: { initial: string }) {
   return (
-    <select className={fieldClass} name="role" defaultValue={initial}>
+    <FormSelect className={fieldClass} name="role" defaultValue={initial}>
       <option value="viewer">Просмотр</option>
       <option value="manager">Просмотр и изменения</option>
-    </select>
+    </FormSelect>
   );
 }

@@ -8,10 +8,22 @@ import { apiClient } from '@/api/client';
 import { formatCurrency, formatDate } from '@/utils/format';
 import type { Alert } from '@/types';
 
+export interface WorkspaceNotice {
+  id: string;
+  section: 'registry' | 'engineers' | 'tasks';
+  record: string;
+  title: string;
+  detail: string;
+  critical?: boolean;
+}
+
 interface AlertsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   penaltiesOnly?: boolean;
+  notices?: WorkspaceNotice[];
+  onOpenNotice?: (notice: WorkspaceNotice) => void;
+  onOpenAlert?: (alert: Alert) => void;
 }
 
 export function isContractPenalty(alert: Alert) {
@@ -40,7 +52,7 @@ function getSeverityBadge(severity: string) {
   }
 }
 
-export function AlertsDrawer({ isOpen, onClose, penaltiesOnly = false }: AlertsDrawerProps) {
+export function AlertsDrawer({ isOpen, onClose, penaltiesOnly = false, notices = [], onOpenNotice, onOpenAlert }: AlertsDrawerProps) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
@@ -82,6 +94,7 @@ export function AlertsDrawer({ isOpen, onClose, penaltiesOnly = false }: AlertsD
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [isOpen, onClose]);
 
+  const visibleNotices = penaltiesOnly ? [] : notices;
   const visibleAlerts = penaltiesOnly ? alerts.filter(isContractPenalty) : alerts;
   const unresolvedAlerts = visibleAlerts.filter((a) => !a.is_resolved);
   const resolvedAlerts = visibleAlerts.filter((a) => a.is_resolved);
@@ -105,6 +118,16 @@ export function AlertsDrawer({ isOpen, onClose, penaltiesOnly = false }: AlertsD
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto">
+          {visibleNotices.length > 0 && <div className="p-4 space-y-2.5">
+            <h3 className="text-sm font-bold">Сроки и проверки</h3>
+            {visibleNotices.map(notice => <button key={notice.id} type="button" className="workspace-notice-row"
+              onClick={() => onOpenNotice?.(notice)}>
+              <Badge variant={notice.critical ? 'danger' : 'warning'}>{notice.critical ? 'Срочно' : 'Внимание'}</Badge>
+              <strong>{notice.title}</strong>
+              <span>{notice.detail}</span>
+              <small>Перейти к записи →</small>
+            </button>)}
+          </div>}
           {loading ? (
             <div className="flex items-center justify-center py-16">
               <DataLoading />
@@ -158,6 +181,8 @@ export function AlertsDrawer({ isOpen, onClose, penaltiesOnly = false }: AlertsD
                           </div>
                         </div>
 
+                      {onOpenAlert && <button className="workspace-link" type="button"
+                        onClick={() => onOpenAlert(alert)}>Перейти к записи →</button>}
                       {/* Resolve form */}
                       {resolvingId === alert.id ? (
                         <div className="space-y-2 pt-1">
@@ -230,7 +255,7 @@ export function AlertsDrawer({ isOpen, onClose, penaltiesOnly = false }: AlertsD
                 </div>
               )}
 
-              {visibleAlerts.length === 0 && (
+              {visibleAlerts.length === 0 && visibleNotices.length === 0 && (
                 <div className="flex flex-col items-center justify-center py-16 text-center px-4">
                   <CheckCircle2 className="h-10 w-10 text-emerald-500 mb-3" />
                   <p className="text-sm text-slate-500 dark:text-slate-400">

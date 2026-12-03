@@ -24,6 +24,7 @@ from app.schemas.tasks import (
     UpdateTaskStatusResponse,
 )
 from app.services.audit import record_audit_log
+from app.services.task_sheets import effective_task_status, lock_task_sheets, queue_sheet_status, task_today
 
 router = APIRouter(prefix="/tasks", tags=["Operational Tasks & Smart Register"])
 ROLE_IDS = {"Гендиректор":"ceo", "Замгендиректора":"coo", "Тендерщик":"tender", "Инженер":"engineer",
@@ -79,7 +80,7 @@ def map_task_to_response(task: OperationalTask, today: date, deliveries: dict[st
         is_urgent=is_urgent,
         source=source,
         source_label=source_label,
-        status=task.status.value,
+        status=effective_task_status(task.status, task.due_date, today).value,
         priority=task.priority.value,
         estimated_penalty_amount=p1,
         penalty_amount=p2,
@@ -116,7 +117,11 @@ async def create_task(
     if fields["responsible_role"] and fields["responsible_role"] not in ROLE_IDS.values():
         raise HTTPException(422, "Неизвестная роль исполнителя")
 
-    task = OperationalTask(id=uuid.uuid4(), company_id=current_user.company_id, file=None, **fields)
+    today = task_today()
+    task = OperationalTask(
+        id=uuid.uuid4(), company_id=current_user.company_id, file=None,
+        status=effective_task_status(TaskStatus.IN_PROGRESS, payload.due_date, today), **fields,
+    )
     deliveries = {}
     if staff and settings.TASK_SHEETS_COMPANY_ID == current_user.company_id:
         task.sheet_task_id = f"APP-{task.id}"
@@ -134,7 +139,7 @@ async def create_task(
         db, current_user.company_id, "task", task.id, None, task.status.value, current_user.id,
         action="created",
     )
-    return ResponseEnvelope.ok(map_task_to_response(task, datetime.now(timezone.utc).date(), deliveries))
+    return ResponseEnvelope.ok(map_task_to_response(task, today, deliveries))
 
 
 
@@ -152,6 +157,7 @@ async def create_task(
     include_in_schema=False,
 )
 async def list_operational_tasks(
+    task_id: uuid.UUID | None = Query(None),
     role: Optional[str] = Query(None, description="Фильтрация по роли исполнителя"),
     status_filter: Optional[str] = Query(None, alias="status", description="Фильтрация по статусу исполнения"),
     urgent: Optional[bool] = Query(None, description="Фильтрация срочных задач (дедлайн <= 5 дней)"),
@@ -169,7 +175,7 @@ async def list_operational_tasks(
     - Filters urgent tasks (due_date <= 5 days or urgent priority)
     - Includes risk penalty amount and google_drive_link.
     """
-    today = datetime.now(timezone.utc).date()
+    today = task_today()
     is_urgent_filter = urgent if urgent is not None else urgent_only
 
     base_q = (
@@ -181,6 +187,9 @@ async def list_operational_tasks(
         )
     )
 
+    if task_id:
+        base_q = base_q.where(OperationalTask.id == task_id)
+
     if role and role.lower() != "all":
         aliases = [role.lower().strip()] + [key.lower() for key, value in ROLE_IDS.items() if value == role.lower().strip()]
         base_q = base_q.where(func.lower(OperationalTask.responsible_role).in_(aliases))
@@ -189,12 +198,12 @@ async def list_operational_tasks(
         s_norm = status_filter.lower().strip()
         if s_norm in ("completed", "approved_closed"):
             base_q = base_q.where(OperationalTask.status == TaskStatus.COMPLETED)
-        elif s_norm in ("pending", "transferred_to_manager"):
-            base_q = base_q.where(OperationalTask.status == TaskStatus.PENDING)
-        elif s_norm == "in_progress":
-            base_q = base_q.where(OperationalTask.status == TaskStatus.IN_PROGRESS)
+        elif s_norm in ("pending", "transferred_to_manager", "in_progress"):
+            base_q = base_q.where(OperationalTask.status.not_in([TaskStatus.COMPLETED, TaskStatus.OVERDUE]),
+                                  or_(OperationalTask.due_date.is_(None), OperationalTask.due_date >= today))
         elif s_norm == "overdue":
-            base_q = base_q.where(OperationalTask.status == TaskStatus.OVERDUE)
+            base_q = base_q.where(OperationalTask.status != TaskStatus.COMPLETED,
+                                  or_(OperationalTask.status == TaskStatus.OVERDUE, OperationalTask.due_date < today))
 
     if source:
         if source == "accounting":
@@ -220,6 +229,7 @@ async def list_operational_tasks(
         base_q.order_by(
             OperationalTask.due_date.asc().nulls_last(),
             OperationalTask.created_at.desc(),
+            OperationalTask.id,
         )
         .offset((page - 1) * limit)
         .limit(limit)
@@ -228,7 +238,7 @@ async def list_operational_tasks(
     tasks = res.scalars().all()
 
     deliveries = {}
-    task_ids = [task.id for task in tasks if task.staff_id]
+    task_ids = [task.id for task in tasks if task.staff_id or task.sheet_task_id]
     if task_ids:
         rows = (await db.execute(text("""
             SELECT task_id,kind,status FROM task_delivery
@@ -246,6 +256,14 @@ async def list_operational_tasks(
         total_pages=total_pages,
     )
     return ResponseEnvelope.ok(items, meta=meta)
+
+
+@router.get("/sheet-source", response_model=ResponseEnvelope[dict[str, str | None]])
+async def task_sheet_source(current_user: User = Depends(get_current_user)):
+    workbook = settings.TASK_SHEETS_SPREADSHEET_ID
+    url = (f"https://docs.google.com/spreadsheets/d/{workbook}/edit"
+           if workbook and settings.TASK_SHEETS_COMPANY_ID == current_user.company_id else None)
+    return ResponseEnvelope.ok({"url": url})
 
 
 @router.patch(
@@ -267,6 +285,9 @@ async def update_task_status(
     If status transitions to completed/approved_closed, automatically resolves linked system alerts.
     BE-5.1: Logs status transition to audit_logs.
     """
+    sheets_configured = settings.TASK_SHEETS_COMPANY_ID == current_user.company_id
+    if sheets_configured:
+        await lock_task_sheets(db, current_user.company_id, wait=True)
     query = select(OperationalTask).where(
         OperationalTask.id == task_id,
         OperationalTask.company_id == current_user.company_id,
@@ -280,26 +301,25 @@ async def update_task_status(
             detail="Задача не найдена в вашей организации",
         )
 
-    if task.sheet_task_id and not task.sheet_task_id.upper().startswith("APP-"):
-        raise HTTPException(409, "Измените статус поручения в Google Таблице")
+    if task.sheet_task_id:
+        if current_user.role not in (UserRole.ADMIN, UserRole.MANAGER):
+            raise HTTPException(403, "Изменять статус поручения в Google Таблице может руководитель")
+        if not sheets_configured:
+            raise HTTPException(409, "Для организации не настроена синхронизация поручений с Google Таблицей")
 
     norm_status = payload.status.lower().strip()
     if norm_status in ("completed", "approved_closed"):
         target_status = TaskStatus.COMPLETED
-    elif norm_status in ("in_progress",):
-        target_status = TaskStatus.IN_PROGRESS
-    elif norm_status in ("pending", "transferred_to_manager"):
-        target_status = TaskStatus.PENDING
-    elif norm_status in ("overdue",):
-        target_status = TaskStatus.OVERDUE
+    elif norm_status in ("in_progress", "pending", "transferred_to_manager", "overdue"):
+        target_status = effective_task_status(norm_status, task.due_date, task_today())
     else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Недопустимый статус: '{payload.status}'. Допустимы: pending, in_progress, completed, approved_closed",
-        )
+        raise HTTPException(400, "Допустимые статусы для изменения: in_progress, completed, overdue")
 
-    old_status = task.status.value
+    old_status = effective_task_status(task.status, task.due_date, task_today()).value
     task.status = target_status
+
+    if task.sheet_task_id:
+        await queue_sheet_status(db, current_user.company_id, task.id)
 
     # Record Audit Log (BE-5.1)
     await record_audit_log(

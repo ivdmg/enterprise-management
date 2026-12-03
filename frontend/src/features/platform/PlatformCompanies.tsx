@@ -1,3 +1,4 @@
+import { FormSelect } from '@/components/FormSelect';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { OperationsPanel } from './OperationsPanel';
@@ -168,12 +169,12 @@ export function PlatformCompanies({ operator }: { operator: Operator }) {
         setQuery(params.toString());
       }}>
         <label className="grid">Компания <input className={field} name="search" /></label>
-        <label className="grid">Состояние <select className={field} name="state"><option value="">Все</option>
+        <label className="grid">Состояние <FormSelect className={field} name="state"><option value="">Все</option>
           {Object.entries(companyStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
-        <label className="grid">Работа сервиса <select className={field} name="health"><option value="">Любая</option>
+        </FormSelect></label>
+        <label className="grid">Работа сервиса <FormSelect className={field} name="health"><option value="">Любая</option>
           {Object.entries(healthLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
+        </FormSelect></label>
         <button className={field}>Применить</button>
         <button className={field} type="button" onClick={() => setRevision(value => value + 1)}>Обновить</button>
       </form>
@@ -246,9 +247,9 @@ function CompanyDetails({ id, subpath, operator }: { id: string; subpath: string
               void command.run(path + '/transitions', { version: item.version, to, reason: read('reason') }, 'Состояние компании изменено.', reload);
             }}>
               <h2 className="font-semibold">Изменить состояние компании</h2>
-              <label>Новое состояние <select className={field} name="to">
+              <label>Новое состояние <FormSelect className={field} name="to">
                 {companyTransitions[item.state].map(state => <option key={state} value={state}>{companyStates[state as keyof typeof companyStates]}</option>)}
-              </select></label>
+              </FormSelect></label>
               <label> Причина <input className={field} name="reason" required /></label>
               <button className={field} disabled={command.pending}>Подтвердить</button>
               <CommandStatus command={command} />
@@ -272,10 +273,10 @@ function CompanyOperations({ path, base, operator }: { path: string; base: strin
   return (
     <section className="space-y-3">
       <button className={field} onClick={() => setRevision(value => value + 1)}>Обновить</button>
-      <label className="ml-2">Инциденты <select className={field} value={state} onChange={event => setState(event.target.value)}>
+      <label className="ml-2">Инциденты <FormSelect className={field} value={state} onChange={event => setState(event.target.value)}>
         <option value="">Все</option><option value="new">Новые</option><option value="in_progress">В работе</option>
         <option value="escalated">Переданы разработчику</option><option value="verifying">На проверке</option><option value="closed">Закрытые</option>
-      </select></label>
+      </FormSelect></label>
       {operator.role === "owner" && <IntegrationEditor path={path} reload={() => setRevision(value => value + 1)} />}
       <OperationsPanel
         integrations={toSection(integrations)}
@@ -314,9 +315,9 @@ function IntegrationDetails({ path, id, operator }: { path: string; id: string; 
               mode, reason: read('reason'), expected_integration_version: source.version, approved_preview_id,
             }, 'Запуск принят в очередь.', reload);
           }}>
-            <label className="grid">Операция <select className={field} name="mode">
+            <label className="grid">Операция <FormSelect className={field} name="mode">
               <option value="import">Повторить импорт</option><option value="preview">Предпросмотр</option>
-            </select></label>
+            </FormSelect></label>
             <label className="grid">Причина <input className={field} name="reason" required /></label>
             <label className="grid">ID подтверждённого предпросмотра <input key={approvedPreviewId} className={field} name="approved_preview_id" defaultValue={approvedPreviewId ?? undefined} /></label>
             <button className={field} disabled={command.pending}>Поставить в очередь</button>
@@ -383,9 +384,9 @@ function IncidentDetails({ path, id }: { path: string; id: string }) {
           version: item.version, to: read('to'), reason: read('reason'),
         }, 'Инцидент обновлён.', () => setRevision(value => value + 1));
       }}>
-        <label className="grid">Действие <select className={field} name="to">{incidentTransitions[item.state].map(action => (
+        <label className="grid">Действие <FormSelect className={field} name="to">{incidentTransitions[item.state].map(action => (
           <option key={action.value} value={action.value}>{action.label}</option>
-        ))}</select></label>
+        ))}</FormSelect></label>
         <label className="grid">Причина <input className={field} name="reason" required /></label>
         <button className={field} disabled={command.pending}>Сохранить</button>
       </form>}
@@ -466,8 +467,8 @@ function CompanyInvitations({ path, operator }: { path: string; operator: Operat
               void command.run(path + '/invitations/' + encodeURIComponent(item.id) + '/' + read('operation'),
                 { version: item.version, reason: read('reason') }, 'Приглашение обновлено.', reload);
             }}>
-              <label className="grid">Действие <select name="operation" className={field}><option value="reissue">Перевыпустить</option>
-                {item.state === 'pending' && <option value="revoke">Отозвать</option>}</select></label>
+              <label className="grid">Действие <FormSelect name="operation" className={field}><option value="reissue">Перевыпустить</option>
+                {item.state === 'pending' && <option value="revoke">Отозвать</option>}</FormSelect></label>
               <label className="grid">Причина <input className={field} name="reason" required /></label>
               <button className={field} disabled={command.pending}>Подтвердить</button>
             </form>
@@ -526,7 +527,7 @@ function CompanyConfig({ path }: { path: string }) {
             setRevision(value => value + 1);
           });
       }}>
-        <label className="grid">Операция <select className={field} name="operation"><option value="publish">Опубликовать</option><option value="rollback">Откатить</option></select></label>
+        <label className="grid">Операция <FormSelect className={field} name="operation"><option value="publish">Опубликовать</option><option value="rollback">Откатить</option></FormSelect></label>
         <label className="grid">Ревизия <input key={draftRevision} className={field} name="revision" type="number" min="1" defaultValue={draftRevision ?? undefined} required /></label>
         <label className="grid">Причина <input className={field} name="reason" required /></label>
         <button className={field} disabled={command.pending}>Подтвердить</button>
@@ -565,12 +566,12 @@ function IntegrationEditor({ path, source, reload }: { path: string; source?: In
         }
       }}>
         {!source && <>
-          <label className="grid">Тип <select className={field} value={provider} onChange={event => setProvider(event.target.value)}>
+          <label className="grid">Тип <FormSelect className={field} value={provider} onChange={event => setProvider(event.target.value)}>
             <option value="google_drive">Google Drive</option><option value="test_workbook">Локальная книга стенда</option>
-          </select></label>
-          <label className="grid">Адаптер <select className={field} name="adapter_id">
+          </FormSelect></label>
+          <label className="grid">Адаптер <FormSelect className={field} name="adapter_id">
             <option value="customer_tenders">Реестр тендеров</option><option value="equipment_registry">Реестр оборудования</option>
-          </select></label>
+          </FormSelect></label>
         </>}
         <label className="grid">Название <input className={field} name="label" defaultValue={source?.label} required /></label>
         <label className="grid">Версия адаптера <input className={field} name="adapter_version" defaultValue={source?.adapter_version ?? 'v1'} required /></label>

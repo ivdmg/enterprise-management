@@ -1,10 +1,4 @@
-.workspace-confirm-dialog:has(.task-form-glass)::backdrop { background: rgb(0 0 0 / .24); backdrop-filter: none; }
-.workspace-confirm-dialog > .task-form-glass {
-  background: color-mix(in srgb, var(--card-bg) 65%, transparent);
-  border-color: var(--workspace-edge);
-  backdrop-filter: blur(17px) saturate(1.12);
-  box-shadow: 0 24px 70px #0003;
-}
+.workspace-confirm-dialog:has(.task-form-glass)::backdrop { background: transparent; -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
 .task-form { display: grid; gap: 12px; }
 .task-form label { display: grid; gap: 5px; }
 .task-form label, .task-form-label, .task-form legend {
@@ -29,3 +23,95 @@
 @media (max-width: 520px) {
   .task-form-deadline, .task-form-extra { grid-template-columns: minmax(0, 1fr); }
 }
+
+.workspace-confirm-dialog > .task-form-glass {
+  --calendar-glass-surface: color-mix(in srgb, var(--card-bg) 67%, transparent);
+  --calendar-glass-edge: color-mix(in srgb, var(--card-border) 68%, white 32%);
+  background: color-mix(in srgb, var(--card-bg) 69%, transparent);
+  border-color: var(--calendar-glass-edge);
+  -webkit-backdrop-filter: blur(25px) saturate(1.25);
+  backdrop-filter: blur(25px) saturate(1.25);
+  box-shadow: inset 0 1px 0 #ffffff35, 0 24px 70px #0003;
+}
+[data-theme="dark"] .workspace-confirm-dialog > .task-form-glass {
+  --calendar-glass-surface: color-mix(in srgb, var(--card-bg) 76%, transparent);
+  --calendar-glass-edge: color-mix(in srgb, var(--card-border) 70%, white 30%);
+  background: color-mix(in srgb, var(--card-bg) 79%, transparent);
+}
+.task-form-glass :is(input, textarea, .workspace-select-trigger, .task-form-presets button, .calendar-modal-tabs button, .calendar-modal-list li, .task-date-trigger, .workspace-modal-close) {
+  font: inherit;
+  font-size: 13px;
+  background: var(--calendar-glass-surface);
+  border: 1px solid var(--calendar-glass-edge);
+  box-shadow: inset 0 1px 0 #ffffff22;
+}
+.task-form-glass :is(input, textarea):focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 1px; }
+.task-form-glass :is(.task-form-presets button[aria-pressed=true], .calendar-modal-tabs button[data-active]) {
+  background: var(--workspace-tint);
+  border-color: var(--workspace-accent);
+}
+.task-date-trigger {
+  width: 100%; min-height: 38px; display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+  border-radius: 8px; color: var(--text-main); cursor: pointer;
+}
+.task-date-trigger svg:last-child { margin-inline-start: auto; transition: transform .2s ease; }
+.task-date-popover { padding: 9px; }
+.task-date-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.task-date-navigation strong { font-size: 13px; text-transform: capitalize; }
+.task-date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; font-size: 13px; }
+.task-date-grid span { text-align: center; padding: 5px 0; color: var(--text-sub); }
+.task-date-popover button { display: grid; place-items: center; min-height: 32px; min-width: 32px; border-radius: 7px; cursor: pointer; }
+.task-date-popover button:hover { background: var(--card-subtle); }
+.task-date-popover button[aria-pressed=true] { background: var(--workspace-tint); color: var(--workspace-accent); font-weight: 750; }
+.task-date-popover button[data-outside] { opacity: .58; }
+
+.task-status-chip {
+  display: inline-flex; align-items: center; padding: 5px 9px; min-height: 28px;
+  min-width: 0; border: 0; border-radius: 7px; background: #e9e9eb;
+  color: #33343a; font-size: 12px; font-weight: 700;
+}
+.task-status-trigger { width: fit-content; max-width: 100%; cursor: pointer; transition: filter .18s; text-align: left; }
+.task-status-trigger:hover:not(:disabled) { filter: brightness(.91); }
+.task-status-trigger:disabled { cursor: default; }
+.task-status-chip[data-status="approved_closed"] { background: #cfeedd; color: #195e3d; }
+.task-status-chip[data-status="overdue"] { background: #9c2f45; color: #fff; }
+[data-theme="dark"] .task-status-chip { background: #36373d; color: #eee; }
+[data-theme="dark"] .task-status-chip[data-status="approved_closed"] { background: #21573d; color: #cff7de; }
+[data-theme="dark"] .task-status-chip[data-status="overdue"] { background: #ad4359; color: white; }
+
+.task-status-dialog { box-shadow: 0 22px 65px #0004; }
+.task-status-context { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.task-status-context strong { font-size: 15px; }
+.task-status-context span, .task-status-note { font-size: 12px; color: var(--text-sub); }
+.task-status-transition {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px;
+  margin-top: 16px; padding: 13px; border-radius: 10px; border: 1px solid var(--card-border); background: var(--card-subtle);
+}
+.task-status-transition > div { display: grid; gap: 5px; justify-items: start; min-width: 0; }
+.task-status-transition small { color: var(--text-sub); font-size: 11px; }
+.task-status-transition > svg { color: var(--text-muted); align-self: end; margin-bottom: 6px; }
+.task-status-note { margin: 10px 0 0; }
+.task-status-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+
+.workspace .task-form-glass .task-form-presets button {
+  background: #fff; border: 0; color: #242323; box-shadow: none;
+  font-weight: 700; padding-inline: 9px;
+}
+.workspace .task-form-glass .task-form-presets button:hover { filter: brightness(.95); }
+.workspace .task-form-glass .task-form-presets button[aria-pressed=true] {
+  background: var(--workspace-accent); color: #fff;
+}
+.task-status-chip { justify-content: center; min-height: 34px; min-width: min(112px, 100%); padding-block: 7px; }
+.task-status-trigger { width: min(132px, 100%); display: inline-grid; grid-template-columns: minmax(0, 1fr) 14px; align-items: center; }
+.task-status-trigger svg { justify-self: end; transition: transform .18s ease; }
+.task-status-transition {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px;
+  padding: 11px 0 3px; border: 0; border-top: 1px solid var(--card-border);
+  border-radius: 0; background: transparent; color: var(--text-sub); font-size: 13px;
+}
+.task-status-transition strong { color: var(--text-main); }
+.task-status-transition .task-status-transition-next {
+  display: inline-flex; align-items: center; gap: 7px; border-radius: 6px; padding: 5px 8px;
+  background: var(--workspace-tint); color: var(--workspace-accent);
+}
+.task-status-transition-next strong { color: inherit; }

@@ -1,5 +1,6 @@
+import { FormSelect } from '@/components/FormSelect';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Copy, RefreshCw, Send, UserPlus } from 'lucide-react';
+import { Copy, RefreshCw, Send, Trash2, UserPlus } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
@@ -23,6 +24,7 @@ export function TaskStaffSettings({ canEdit }: { canEdit: boolean }) {
   const [actionError, setActionError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [invite, setInvite] = useState<Invite | null>(null);
+  const [remove, setRemove] = useState<TaskStaff | null>(null);
   const [disconnect, setDisconnect] = useState<TaskStaff | null>(null);
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export function TaskStaffSettings({ canEdit }: { canEdit: boolean }) {
     return () => controller.abort();
   }, [reload]);
 
-  const people = [...(directory?.staff ?? [])]
+  const people = (directory?.staff ?? []).filter(person => person.active)
     .sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.code.localeCompare(b.code));
 
   async function change(action: () => Promise<void>) {
@@ -132,9 +134,9 @@ export function TaskStaffSettings({ canEdit }: { canEdit: boolean }) {
           <input className={inputClass} name="name" required maxLength={255} disabled={busy || loading} />
         </label>
         <label className="grid gap-1">Роль
-          <select className={inputClass} name="role" aria-label="Роль" defaultValue="manager" disabled={busy || loading}>
+          <FormSelect className={inputClass} name="role" aria-label="Роль" defaultValue="manager" disabled={busy || loading}>
             {ENTERPRISE_ROLES.map(item => <option key={item.id} value={item.id}>{item.shortName}</option>)}
-          </select>
+          </FormSelect>
         </label>
         <Button type="submit" icon={UserPlus} disabled={busy || loading}>Добавить сотрудника</Button>
       </form>}
@@ -161,18 +163,38 @@ export function TaskStaffSettings({ canEdit }: { canEdit: boolean }) {
               {person.active ? person.telegram_connected ? 'Telegram подключён' : person.invite_pending ? 'Ожидает подключения' : 'Telegram не подключён' : 'Неактивен'}
             </Badge>
           </div>
-          {canEdit && person.active && (person.telegram_connected ?
-            <Button type="button" size="sm" variant="secondary" disabled={busy || loading}
-              onClick={() => setDisconnect(person)}>Отключить Telegram</Button>
-            : <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="secondary" disabled={busy || loading || !directory.telegram_enabled}
-                onClick={() => makeInvite(person)}>{person.invite_pending ? 'Выдать новую ссылку' : 'Выдать ссылку'}</Button>
-              {person.invite_pending && <Button type="button" size="sm" variant="secondary" disabled={busy || loading}
-                onClick={() => setDisconnect(person)}>Отозвать ссылку</Button>}
-            </div>)}
+          {canEdit && <div className="flex flex-wrap items-center gap-2">
+            {person.telegram_connected ?
+              <Button type="button" className="w-44 justify-center" size="sm" variant="secondary" disabled={busy || loading}
+                onClick={() => setDisconnect(person)}>Отключить Telegram</Button>
+              : <Button type="button" className="w-44 justify-center" size="sm" variant="secondary" disabled={busy || loading || !directory.telegram_enabled}
+                onClick={() => makeInvite(person)}>{person.invite_pending ? 'Выдать новую ссылку' : 'Выдать ссылку'}</Button>}
+            {!person.telegram_connected && person.invite_pending && <Button type="button" size="sm" variant="secondary"
+              disabled={busy || loading} onClick={() => setDisconnect(person)}>Отозвать ссылку</Button>}
+            <button type="button" className="workspace-icon-button text-rose-600" disabled={busy || loading}
+              onClick={() => { setActionError(''); setRemove(person); }} aria-label={`Удалить сотрудника ${person.name}`} title="Удалить сотрудника">
+              <Trash2 size={16} />
+            </button>
+          </div>}
         </li>)}
       </ul>}
     </>}
+
+    {remove && <ConfirmModal isOpen title="Удалить сотрудника из справочника?"
+      variant="danger" isLoading={busy} confirmText="Удалить сотрудника"
+      description={<>
+        {remove.name} станет неактивным. Сотрудник исчезнет из списков назначения, а привязка и приглашения Telegram будут отключены.
+        История поручений сохранится в кабинете и Google Таблице.
+        {actionError && <p className="mt-2" role="alert">{actionError}</p>}
+      </>}
+      onConfirm={() => change(async () => {
+        await apiClient.deactivateTaskStaff(remove.id);
+        setInvite(current => current?.person.id === remove.id ? null : current);
+        setRemove(null);
+        setFeedback('Сотрудник удалён из справочника.');
+        setReload(value => value + 1);
+      })}
+      onCancel={() => { setRemove(null); setActionError(''); }} />}
 
     {disconnect && <ConfirmModal isOpen title={disconnect.telegram_connected ? 'Отключить Telegram?' : 'Отозвать ссылку?'}
       variant="warning" isLoading={busy}

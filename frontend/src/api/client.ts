@@ -353,8 +353,14 @@ export const apiClient = {
     const searchParams = new URLSearchParams();
     if (severity) searchParams.set('severity', severity);
     searchParams.set('is_resolved', String(isResolved));
-    const qs = searchParams.toString();
-    return request<Alert[]>(`/alerts?${qs}`);
+    searchParams.set('limit', '100');
+    const alerts: Alert[] = [];
+    for (let page = 1; ; page++) {
+      searchParams.set('page', String(page));
+      const items = await request<Alert[]>(`/alerts?${searchParams}`);
+      alerts.push(...items);
+      if (items.length < 100) return alerts;
+    }
   },
 
   async resolveAlert(alertId: string, comment: string): Promise<void> {
@@ -460,6 +466,15 @@ export const apiClient = {
   },
 
   // --- Tasks & Smart Register ---
+  getTaskSheetSource(signal?: AbortSignal) {
+    if (USE_MOCKS) return Promise.resolve({ url: null });
+    return request<{ url: string | null }>('/tasks/sheet-source', { signal });
+  },
+
+  deactivateTaskStaff(staffId: string) {
+    return request(`/task-staff/${encodeURIComponent(staffId)}`, { method: 'DELETE' });
+  },
+
   async createTask(data: {
     task_title: string;
     staff_id?: string;
@@ -468,11 +483,12 @@ export const apiClient = {
     responsible_person: string;
     responsible_role?: string;
     due_date: string;
+    priority?: TaskItem['priority'];
     estimated_penalty_amount?: string;
   }): Promise<TaskItem> {
     if (USE_MOCKS) {
       const task: TaskItem = {
-        ...data, id: crypto.randomUUID(), status: 'pending', priority: 'medium', source: 'manual',
+        ...data, id: crypto.randomUUID(), status: 'pending', priority: data.priority ?? 'medium', source: 'manual',
         responsible_role: data.responsible_role ?? 'manager', estimated_penalty_amount: Number(data.estimated_penalty_amount ?? 0),
       };
       mockData.tasks.unshift(task);
@@ -482,14 +498,16 @@ export const apiClient = {
   },
 
   async getTasks(params?: {
+    taskId?: string;
     role?: string;
     urgent?: boolean;
     source?: string;
     status?: string;
-  }, options: { fresh?: boolean; signal?: AbortSignal } = {}): Promise<TaskItem[]> {
+  }, options: { fresh?: boolean; signal?: AbortSignal; all?: boolean } = {}): Promise<TaskItem[]> {
     if (USE_MOCKS) {
       await delay(300);
       let list = [...mockData.tasks];
+      if (params?.taskId) list = list.filter(task => task.id === params.taskId);
       if (params?.role && params.role !== 'all') {
         list = list.filter((t) => t.responsible_role === params.role);
       }
@@ -511,11 +529,17 @@ export const apiClient = {
     if (params?.urgent) searchParams.set('urgent', 'true');
     if (params?.source) searchParams.set('source', params.source);
     if (params?.status) searchParams.set('status', params.status);
-    const qs = searchParams.toString();
-    const items = await request<(Omit<TaskItem, 'status'> & { status: TaskWorkflowStatus | 'completed' })[]>(`/tasks${qs ? `?${qs}` : ''}`, {
-      signal: options.signal, cache: options.fresh ? 'reload' : undefined,
-    });
-    return items.map((item) => ({ ...item, status: item.status === 'completed' ? 'approved_closed' : item.status }));
+    if (options.all) searchParams.set('limit', '100');
+    const tasks: TaskItem[] = [];
+    for (let page = 1; ; page++) {
+      if (options.all) searchParams.set('page', String(page));
+      const qs = searchParams.toString();
+      const items = await request<(Omit<TaskItem, 'status'> & { status: TaskWorkflowStatus | 'completed' })[]>(`/tasks${qs ? `?${qs}` : ''}`, {
+        signal: options.signal, cache: options.fresh ? 'reload' : undefined,
+      });
+      tasks.push(...items.map(item => ({ ...item, status: item.status === 'completed' ? 'approved_closed' as const : item.status })));
+      if (!options.all || items.length < 100) return tasks;
+    }
   },
 
   async updateTaskStatus(
@@ -530,10 +554,11 @@ export const apiClient = {
       }
       return { id: taskId, status };
     }
-    return request<{ id: string; status: TaskWorkflowStatus }>(`/tasks/${taskId}/status`, {
+    const result = await request<{ id: string; status: TaskWorkflowStatus | 'completed' }>(`/tasks/${taskId}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     });
+    return { ...result, status: result.status === 'completed' ? 'approved_closed' : result.status };
   },
 
   async updateProjectTenderStage(

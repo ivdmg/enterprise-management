@@ -50,6 +50,12 @@ class FakeSheet:
         table = self.rows if "Поручения" in target else self.staff
         table.extend(rows)
 
+    def update_statuses(self, updates):
+        from app.services.task_sheets import LABELS
+
+        for number, status in updates:
+            self.rows[number - 1][5] = LABELS[status]
+
 
 @pytest.mark.asyncio
 async def test_manual_and_sheet_task_delivery_are_tenant_scoped_and_repeatable(monkeypatch):
@@ -101,8 +107,66 @@ async def test_manual_and_sheet_task_delivery_are_tenant_scoped_and_repeatable(m
         from_sheet = tasks["Создано в таблице"]
         assert from_sheet["sheet_managed"]
         assert from_sheet["telegram_delivery_status"] in {"pending", "waiting_link"}
-        assert (await client.patch(f"{task_api}/{from_sheet['id']}/status", headers=manager,
-                                   json={"status": "completed"})).status_code == 409
+        imported_url = f"{task_api}/{from_sheet['id']}/status"
+        assert (await client.patch(imported_url, headers=outsider, json={"status": "completed"})).status_code == 404
+        assert (await client.patch(imported_url, headers=manager, json={"status": "completed"})).status_code == 200
+        assert (await client.patch(f"{task_api}/{task['id']}/status", headers=manager,
+                                   json={"status": "in_progress"})).status_code == 200
+        sheet.rows.insert(1, [])
+        await sync_task_sheets(company, sheet)
+        assert sheet.rows[2] == ["TASK-001", "EMP-007", "Создано в таблице", due, "Проверка", "Выполнено", ""]
+        assert next(row for row in sheet.rows if row and row[0].startswith("APP-"))[5] == "В работе"
+        exported = next(row for row in sheet.rows if row and row[0].startswith("APP-"))
+        exported[5] = "Открыто"
+        await sync_task_sheets(company, sheet)
+        assert exported[5] == "В работе"
+        # The deadline is inclusive and both directions still work after it expires.
+        monkeypatch.setattr("app.services.task_sheets.task_today", lambda: date.fromisoformat(due))
+        await sync_task_sheets(company, sheet)
+        assert exported[5] == "В работе"
+        monkeypatch.setattr("app.services.task_sheets.task_today", lambda: date.fromisoformat(due) + timedelta(days=1))
+        await sync_task_sheets(company, sheet)
+        assert exported[5] == "Просрочено"
+        assert sheet.rows[2][5] == "Выполнено"
+        for row in (exported, sheet.rows[2]):
+            row[5] = "Выполнено"
+        await sync_task_sheets(company, sheet)
+        items = (await client.get(task_api, headers=manager)).json()["data"]
+        assert {item["status"] for item in items} == {"completed"}
+        exported[5] = "В работе"
+        await sync_task_sheets(company, sheet)
+        assert exported[5] == "Просрочено"
+        monkeypatch.setattr("app.services.task_sheets.task_today", date.today)
+        sheet.rows[2][5] = "Открыто"
+        await sync_task_sheets(company, sheet)
+        items = (await client.get(task_api, headers=manager)).json()["data"]
+        imported = next(item for item in items if item["id"] == from_sheet["id"])
+        assert imported["status"] == "in_progress"
+        assert imported["sheet_delivery_status"] == "sent"
+        # Manual overdue survives a future due date and is visible in the API.
+        exported[5] = "Просрочено"
+        await sync_task_sheets(company, sheet)
+        items = (await client.get(task_api, headers=manager, params={"status": "overdue"})).json()["data"]
+        assert any(item["id"] == task["id"] and item["status"] == "overdue" for item in items)
+        assert (await client.patch(imported_url, headers=manager, json={"status": "overdue"})).status_code == 200
+        await sync_task_sheets(company, sheet)
+        assert sheet.rows[2][5] == "Просрочено"
+        assert (await client.patch(imported_url, headers=manager, json={"status": "in_progress"})).status_code == 200
+        await sync_task_sheets(company, sheet)
+        sheet.rows.append(sheet.rows[2].copy())
+        assert (await client.patch(imported_url, headers=manager, json={"status": "in_progress"})).status_code == 200
+        await sync_task_sheets(company, sheet)
+        assert sheet.rows[2][5] == sheet.rows[-1][5] == "В работе"
+        items = (await client.get(task_api, headers=manager)).json()["data"]
+        imported = next(item for item in items if item["id"] == from_sheet["id"])
+        assert imported["status"] == "in_progress"
+        assert imported["sheet_delivery_status"] == "pending"
+        assert (await client.delete(f"{roster}/{staff['id']}", headers=outsider)).status_code == 404
+        assert (await client.delete(f"{roster}/{staff['id']}", headers=manager)).status_code == 200
+        assert (await client.get(roster, headers=manager)).json()["data"]["staff"] == []
+        await sync_task_sheets(company, sheet)
+        assert len(sheet.staff) == 2
+        assert len((await client.get(task_api, headers=manager)).json()["data"]) == 2
         assert (await client.get(task_api, headers=outsider)).json()["data"] == []
 
     async with AsyncSessionLocal.begin() as db:

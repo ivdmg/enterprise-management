@@ -26,6 +26,7 @@ from app.services.task_telegram import (
     telegram_client,
     token_hash,
     webhook_reply,
+    send_reply,
 )
 
 router = APIRouter(tags=["Task Telegram"])
@@ -73,7 +74,7 @@ async def list_staff(user: Manager, db: Db, response: Response):
                    SELECT 1 FROM task_telegram_invites i
                    WHERE i.company_id=s.company_id AND i.staff_id=s.id AND i.used_at IS NULL AND i.expires_at>now()
                ) AS invite_pending
-        FROM task_staff s WHERE s.company_id=:company ORDER BY lower(s.name),s.code
+        FROM task_staff s WHERE s.company_id=:company AND s.active ORDER BY lower(s.name),s.code
     """), {"company": user.company_id})).mappings().all()
     return ResponseEnvelope.ok(StaffDirectory(
         staff=[StaffItem.model_validate(dict(row)) for row in rows], telegram_enabled=telegram_ready(),
@@ -149,6 +150,25 @@ async def disconnect(staff_id: UUID, user: Manager, db: Db):
     return ResponseEnvelope.ok({"telegram_connected": False})
 
 
+@router.delete("/task-staff/{staff_id}", response_model=ResponseEnvelope[dict[str, bool]])
+async def deactivate_staff(staff_id: UUID, user: Manager, db: Db):
+    params = {"company": user.company_id, "staff": staff_id}
+    await _lock_staff(db, params)
+    await _invalidate_invites(db, params)
+    await db.execute(text("""
+        UPDATE task_staff SET active=false,telegram_chat_id=NULL
+        WHERE company_id=:company AND id=:staff
+    """), params)
+    await db.execute(text("""
+        UPDATE task_delivery d SET status='skipped',last_error=NULL
+        FROM operational_tasks t
+        WHERE (d.company_id,d.task_id)=(t.company_id,t.id)
+          AND t.company_id=:company AND t.staff_id=:staff
+          AND d.kind='telegram' AND d.status IN ('pending','waiting_link')
+    """), params)
+    return ResponseEnvelope.ok({"active": False})
+
+
 @router.post("/task-telegram/webhook", include_in_schema=False)
 async def telegram_webhook(
     request: Request,
@@ -174,7 +194,7 @@ async def telegram_webhook(
     if reply:
         async with telegram_client(8) as client:
             try:
-                await send_message(client, *reply)
+                await send_reply(client, *reply, sender=send_message)
             except DeliveryError as failure:
                 logger.warning("Task Telegram command reply unsuccessful (%s)", failure.code)
     return {"ok": True}

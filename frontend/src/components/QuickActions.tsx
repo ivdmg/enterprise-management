@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Database, FileUp, Plus, ReceiptText } from 'lucide-react';
-import { Liquid } from 'liquid-gooey';
+import { FloatingMenu } from './FloatingMenu';
 
 export default function QuickActions({ onUpload, onAccounting, driveLink }: {
   onUpload?: () => void; onAccounting?: () => void; driveLink?: string;
@@ -24,21 +24,20 @@ export default function QuickActions({ onUpload, onAccounting, driveLink }: {
     };
   }, [open]);
 
+  const actions = [
+    { label: 'Загрузить файл', icon: FileUp, run: onUpload },
+    { label: 'Передать отчёт 1С', icon: ReceiptText, run: onAccounting },
+    { label: 'Открыть Google Диск', icon: Database, run: driveLink ? () => window.open(driveLink, '_blank', 'noopener,noreferrer') : undefined },
+  ].filter(item => item.run);
+
   return <div className="workspace-quick-actions" ref={root}>
-    <Liquid blur={5} contrast={17} fill="var(--card-subtle)">
-      <Liquid.Item>
-        <button ref={trigger} type="button" className="workspace-quick-trigger" aria-expanded={open} aria-label={open ? 'Закрыть быстрые действия' : 'Быстрые действия'} onClick={() => setOpen(value => !value)}><Plus size={21} /></button>
-      </Liquid.Item>
-      {[
-        { label: 'Загрузить файл', icon: FileUp, action: onUpload, x: -90, y: 48 },
-        { label: 'Передать отчёт 1С', icon: ReceiptText, action: onAccounting, x: -44, y: 58 },
-        { label: 'Открыть Google Диск', icon: Database, action: driveLink ? () => window.open(driveLink, '_blank', 'noopener,noreferrer') : undefined, x: 0, y: 49 },
-      ].filter(item => item.action).map(({ label, icon: Icon, action, x, y }, index) =>
-        <Liquid.Item key={label} className="workspace-quick-item" x={open ? x : 0} y={open ? y : 0} transition="bouncy" delay={index * 20}>
-          <button type="button" disabled={!open} aria-hidden={!open} aria-label={label} title={label}
-            onClick={() => { setOpen(false); action?.(); }}><Icon size={18} /></button>
-        </Liquid.Item>,
-      )}
-    </Liquid>
+    <button ref={trigger} type="button" className="workspace-quick-trigger" aria-expanded={open}
+      aria-label="Быстрые действия" onClick={() => setOpen(value => !value)}>
+      <Plus size={21} className={`transition-transform ${open ? 'rotate-45' : ''}`} />
+    </button>
+    {open && <FloatingMenu className="workspace-quick-menu p-1" aria-label="Быстрые действия">
+      {actions.map(({ label, icon: Icon, run }) => <button key={label} type="button"
+        onClick={() => { setOpen(false); run?.(); }}><Icon size={16} aria-hidden="true" />{label}</button>)}
+    </FloatingMenu>}
   </div>;
 }

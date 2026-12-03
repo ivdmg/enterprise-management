@@ -1,3 +1,4 @@
+import type { WorkspaceNotice } from '@/features/alerts/AlertsDrawer';
 import { DataLoading } from '@/components/DataLoading';
 import { useEffect, useState } from 'react';
 import { ChevronDown, FileStack, FileText, Search, UserRound } from 'lucide-react';
@@ -47,11 +48,21 @@ function expiryWindow() {
 const expiresSoon = (entry: Entry, { today, through }: ReturnType<typeof expiryWindow>) =>
   entry.is_date && entry.value >= today && entry.value <= through;
 
-export function countPeopleWithDocumentAlerts(register: EngineerRegister | null) {
+export function documentNotices(register: EngineerRegister | null): WorkspaceNotice[] {
   const window = expiryWindow();
-  return register?.people.filter(person => person.documents.some(doc =>
-    isMissing(doc) || doc.entries.some(entry => expiresSoon(entry, window)),
-  )).length ?? 0;
+  return (register?.people ?? []).flatMap(person => {
+    const issues = person.documents.flatMap(doc => {
+      const flags = [
+        hasPastDate(doc, window.today) ? 'Просрочен' : doc.entries.some(entry => expiresSoon(entry, window)) ? 'Истекает срок' : '',
+        isMissing(doc) ? 'Отсутствует' : hasNoData(doc) ? 'Нет отметок' : '',
+        hasNoFile(doc) ? 'Без файла' : '',
+      ].filter(Boolean);
+      return flags.length ? [`${doc.title} · ${flags.join(', ')}`] : [];
+    });
+    return issues.length ? [{ id: `engineer:${person.column}`, section: 'engineers', record: String(person.column),
+      title: person.name, detail: issues.join(' · '),
+      critical: person.documents.some(doc => hasPastDate(doc, window.today) || isMissing(doc)) }] : [];
+  });
 }
 
 type Preset = 'all' | 'valid' | 'soon' | 'past' | 'missing' | 'noFile';
@@ -108,7 +119,7 @@ function DocumentCard({ doc, window }: { doc: DocumentRecord; window: ReturnType
   </article>;
 }
 
-export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string; onHome?: () => void }) {
+export function EngineerDocumentsTab({ refreshAt, onHome, noticeRecord }: { refreshAt?: string; onHome?: () => void; noticeRecord?: string }) {
   const [data, setData] = useState<EngineerRegister | null | undefined>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -128,6 +139,11 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
       .catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, [refreshAt, attempt]);
+
+  useEffect(() => {
+    setSelectedColumn(noticeRecord ? Number(noticeRecord) : null);
+    if (noticeRecord) { setQuery(''); setPreset('all'); }
+  }, [noticeRecord]);
 
   const window = expiryWindow();
   const register = data?.people ?? [];
@@ -153,7 +169,7 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
         preset === 'all' || checks[preset](doc)),
     }))
     .filter(person => preset === 'all' || person.visible.length > 0)
-    .sort((left, right) => nameOrder.compare(left.name, right.name));
+    .sort((left, right) => Number(String(right.column) === noticeRecord) - Number(String(left.column) === noticeRecord) || nameOrder.compare(left.name, right.name));
 
   return (
     <section className="engineer-register">
@@ -168,10 +184,7 @@ export function EngineerDocumentsTab({ refreshAt, onHome }: { refreshAt?: string
               <input aria-label="Поиск по фамилии" placeholder="Поиск по фамилии" value={query} onChange={event => setQuery(event.target.value)} />
             </label>
           </FieldBeam>
-          <button type="button" className="workspace-catalog-button" aria-pressed={preset === 'noFile'}
-            onClick={() => setPreset(preset === 'noFile' ? 'all' : 'noFile')}>
-            Без файла · {documents.filter(checks.noFile).length}
-          </button>
+          <span className="engineer-missing-label">Без файла · {documents.filter(checks.noFile).length}</span>
         </>}
       />
       {error && <div role="alert">{error} <button type="button" className="workspace-link" onClick={() => {

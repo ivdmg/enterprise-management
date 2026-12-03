@@ -1,3 +1,4 @@
+import { FormSelect } from '@/components/FormSelect';
 import { useEffect, useState, type FormEvent } from 'react';
 import { platformPost, platformRequest, PlatformRequestError, type Operator } from './platformApi';
 
@@ -83,7 +84,7 @@ export function PlatformOperators({ currentId }: { currentId: string }) {
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid">Имя <input className={field} name="full_name" autoComplete="name" required /></label>
           <label className="grid">Почта <input className={field} name="email" type="email" autoComplete="email" required /></label>
-          <label className="grid">Роль <select className={field} name="role"><option value="support">Поддержка</option><option value="owner">Владелец</option></select></label>
+          <label className="grid">Роль <FormSelect className={field} name="role"><option value="support">Поддержка</option><option value="owner">Владелец</option></FormSelect></label>
           <button className={field} disabled={pending}>Отправить приглашение</button>
         </div>
         {message && <p role="status">{message}</p>}

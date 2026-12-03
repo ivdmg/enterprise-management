@@ -761,7 +761,7 @@
 .engineer-person small { color: var(--text-sub); }
 .engineer-person:hover, .engineer-person[aria-expanded="true"] { background: var(--card-subtle); }
 .engineer-person[data-missing="true"], .engineer-document[data-missing="true"] {
-  border-color: transparent;
+  border: 0;
   background: color-mix(in srgb, #cf4747 15%, var(--card-bg));
 }
 .engineer-person[data-missing="true"]:hover,
@@ -769,13 +769,13 @@
   background: color-mix(in srgb, #cf4747 22%, var(--card-bg));
 }
 :root:not([data-theme="dark"]) :is(.engineer-person, .engineer-document)[data-missing="true"] {
-  border-color: #db7979;
   background: #f8cdcd;
 }
 :root:not([data-theme="dark"]) .engineer-person[data-missing="true"]:is(:hover, [aria-expanded="true"]) {
   background: #f5b9b9;
 }
 .engineer-person[aria-expanded="true"] { outline: 1px solid var(--workspace-accent); outline-offset: 2px; }
+.engineer-person[aria-expanded="true"]:is([data-missing="true"], [data-expired="true"]):not(:focus-visible) { outline: none; }
 .engineer-documents { margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
 .engineer-document {
   display: grid;
@@ -955,7 +955,7 @@
 .workspace-sidebar .workspace-attention-count {
   position: absolute; inset: 1px 1px auto auto; z-index: 1; pointer-events: none;
   display: grid; place-items: center; min-width: 17px; height: 17px; padding-inline: 3px;
-  border-radius: 999px; border: 1px solid var(--card-bg);
+  border-radius: 999px; border: 0;
   background: #facc15; color: #382400;
   font-size: 10px; font-weight: 750; line-height: 1;
 }
@@ -1172,7 +1172,7 @@
 }
 .workspace-alert-card-link:hover { text-decoration: underline; }
 [data-workspace-redesign] :is(.engineer-person, .engineer-document)[data-expired="true"] {
-  border-color: #d28b8b;
+  border: 0;
   background: color-mix(in srgb, #b91c1c 12%, var(--card-bg));
 }
 [data-workspace-redesign] .engineer-document[data-expired="true"] .engineer-document-dates { color: #a52631; }
@@ -1260,4 +1260,71 @@ html:has(.workspace[data-workspace-redesign]) {
   color: var(--semantic-danger-text, #a51431);
   font-size: .75rem;
   font-weight: 700;
+}
+
+.workspace-quick-actions .workspace-quick-menu button {
+  display: flex; align-items: center; justify-content: flex-start; width: 100%; height: auto;
+  min-height: 36px; gap: 8px; padding: 7px 10px; text-align: left; font: inherit; font-size: 13px;
+  border: 0; border-radius: 7px; background: transparent;
+}
+.workspace-quick-actions .workspace-quick-menu button:hover { background: var(--workspace-tint); }
+.workspace-select-trigger { font-family: inherit; }
+
+.workspace-home-button {
+  cursor: pointer;
+  transition: background-color .18s, color .18s;
+}
+.workspace-home-button:hover, .workspace-home-button:focus-visible {
+  background: var(--workspace-tint);
+  color: var(--workspace-accent);
+}
+.workspace-sheet-link { cursor: pointer; transition: filter .18s, box-shadow .18s; }
+.workspace .workspace-sheet-link:hover { box-shadow: 0 2px 9px color-mix(in srgb, var(--workspace-accent) 24%, transparent); }
+.workspace .workspace-sheet-link:disabled { cursor: not-allowed; opacity: .58; }
+.workspace .workspace-contract-open { width: fit-content; }
+.engineer-missing-label {
+  display: inline-flex; align-items: center; white-space: nowrap; padding: 4px 8px; border-radius: 6px;
+  background: var(--card-subtle); color: var(--text-sub); font-size: 12px; font-weight: 650;
+}
+.task-delivery-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 29px; min-height: 29px; border: 1px solid var(--card-border);
+  border-radius: 8px; background: var(--card-subtle); color: var(--text-muted);
+  transition: background-color .24s, border-color .24s, color .24s;
+}
+.task-delivery-icon[data-delivery="sent"] { background: #d3f4e3; border-color: #8dd9b1; color: #146340; }
+.task-delivery-icon[data-delivery="failed"] { background: #ffe3e8; border-color: #e4a0af; color: #902c46; }
+.task-delivery-icon:is([data-delivery="pending"], [data-delivery="waiting_link"]) { background: #fff0cf; border-color: #edcc8c; color: #865314; }
+[data-theme="dark"] .task-delivery-icon[data-delivery="sent"] { background: #164e36; border-color: #298254; color: #bbf4d0; }
+[data-theme="dark"] .task-delivery-icon[data-delivery="failed"] { background: #5a2635; border-color: #90465a; color: #ffd0da; }
+[data-theme="dark"] .task-delivery-icon:is([data-delivery="pending"], [data-delivery="waiting_link"]) { background: #513913; border-color: #896125; color: #ffdda0; }
+
+.workspace-home-button:hover, .workspace-home-button:focus-visible {
+  background: var(--workspace-accent); color: var(--btn-primary-text);
+}
+.workspace-topbar-actions > :is(.workspace-icon-button, .workspace-profile-trigger):hover,
+.workspace-topbar-actions > :is(.workspace-icon-button, .workspace-profile-trigger):focus-visible {
+  background: color-mix(in srgb, var(--workspace-accent) 37%, var(--card-bg)); color: var(--text-main);
+}
+.workspace :is(.workspace-tabs, .workspace-sidebar) a:not([aria-current]):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--workspace-accent) 30%, var(--card-bg));
+  color: var(--text-main);
+}
+.engineer-missing-label { background: transparent; padding-inline: 0; }
+.workspace .workspace-create-task {
+  position: fixed; inset: auto max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) auto;
+  z-index: 81; padding: 10px 15px;
+}
+.workspace-notice-row {
+  display: grid; justify-items: start; gap: 5px; width: 100%; padding: 11px; text-align: left;
+  border: 1px solid var(--card-border); background: var(--card-bg); border-radius: 9px; cursor: pointer;
+}
+.workspace-notice-row:hover { background: var(--card-subtle); }
+.workspace-notice-row strong { font-size: 14px; overflow-wrap: anywhere; }
+.workspace-notice-row > span:not([data-workspace-badge]) { font-size: 12px; color: var(--text-sub); }
+.workspace-notice-row small { font-size: 12px; color: var(--workspace-accent); }
+
+.workspace-sidebar .workspace-attention-count,
+.workspace .workspace-alert-trigger .workspace-attention-count {
+  min-width: 20px; height: 20px; padding-inline: 4px; font-size: 11px;
 }

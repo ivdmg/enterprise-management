@@ -6,13 +6,15 @@ import { motion, useReducedMotion } from 'motion/react';
 import { DataLoading } from '@/components/DataLoading';
 import { flattenDrive, useDriveCatalog } from '@/features/files/DriveCatalog';
 import { useAuth } from '@/context/AuthContext';
-import { ArrowRight, ArrowUpRight, CalendarClock, CircleAlert, Database, FileStack, FileText, Scale, Search } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarClock, CircleAlert, Database, FileStack, FileText, Scale, Search, TriangleAlert } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { apiClient } from '@/api/client';
 import { demoMode } from '@/api/mode';
 import { Select } from '@/components/Select';
 import type { DriveSyncStatus } from '@/types';
 import './contract-signals.css';
+
+import type { WorkspaceNotice } from "@/features/alerts/AlertsDrawer";
 
 type SourceRow = { source_row: number; values: (string | number | null)[] };
 export type CustomerTender = {
@@ -88,9 +90,17 @@ function signals(row: CustomerTender, today: number): Signal[] {
   return result;
 }
 
-export function countContractsNeedingAttention(rows: CustomerTender[]) {
+export function contractNotices(rows: CustomerTender[]): WorkspaceNotice[] {
   const today = Date.parse(contractDay.format(new Date()));
-  return rows.filter(row => signals(row, today).length > 0).length;
+  return rows.flatMap(row => {
+    const flags = signals(row, today);
+    if (!flags.length) return [];
+    return [{
+      id: `contract:${row.id}`, section: 'registry', record: row.id,
+      title: `Контракт № ${row.number}`, detail: flags.map(flag => flag.label).join(' · '),
+      critical: flags.some(flag => flag.kind === 'overdue' || flag.kind === 'critical'),
+    }];
+  });
 }
 
 const isGoogleSource = (href: string | null | undefined): href is string =>
@@ -101,9 +111,10 @@ function SourceLink({ href }: { href: string | null | undefined }) {
   return <a className="workspace-sheet-link" href={href} target="_blank" rel="noreferrer">Открыть Google Таблицу <ArrowUpRight size={16} /></a>;
 }
 
-export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts, onOpenFinance, updatedAt }: {
+export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts, onOpenFinance, updatedAt, noticeRecord }: {
   view: TenderView;
   updatedAt?: string;
+  noticeRecord?: string;
   onViewChange: (view: TenderView) => void;
   penalties: number | null;
   onOpenAlerts: () => void;
@@ -145,6 +156,15 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
     setDetail(null);
     setPage(0);
   }, [view]);
+
+  useEffect(() => {
+    if (view === 'registry' && noticeRecord) {
+      setFocusedId(noticeRecord);
+      setFilter('all');
+      setSearch('');
+      setPage(0);
+    }
+  }, [noticeRecord, view]);
 
   useEffect(() => {
     if (view !== 'sources') return;
@@ -331,8 +351,8 @@ export function CustomerTendersTab({ view, onViewChange, penalties, onOpenAlerts
               {metadata}
               <h2>{title}</h2>
               {work && customer && <p>{customer}</p>}
-              {flags.map(flag => <span key={flag.kind} className={`workspace-badge ${flag.kind}`}>{flag.label}</span>)}
-              <button type="button" className="workspace-link workspace-contract-open" aria-haspopup="dialog"
+              {flags.map(flag => <span key={flag.kind} className={`workspace-badge ${flag.kind}`}><TriangleAlert size={15} aria-hidden="true" />{flag.label}</span>)}
+              <button type="button" className="workspace-sheet-link workspace-contract-open" aria-haspopup="dialog"
                 aria-label={`Открыть карточку: ${title}`} onClick={event => setDetail({ id: row.id, trigger: event.currentTarget })}>
                 Открыть карточку <ArrowRight size={16} />
               </button>

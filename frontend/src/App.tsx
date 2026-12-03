@@ -3,21 +3,21 @@ import type { RenderWorkspaceHeader } from '@/components/WorkspacePageHeader';
 import { useNavigate } from 'react-router-dom';
 import { DataLoading } from '@/components/DataLoading';
 import { FieldBeam } from '@/components/FieldBeam';
-import { Bell, CalendarDays, CircleUserRound, Database, FileStack, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, Wallet, Workflow, FolderOpen, Search, FlaskConical, ChevronRight, UsersRound } from 'lucide-react';
+import { Bell, CalendarDays, CircleUserRound, Database, FileStack, LayoutDashboard, ListChecks, LoaderCircle, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, Wallet, Workflow, FolderOpen, Search, FlaskConical, ChevronRight, UsersRound, Plus } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import { AuthPage } from '@/features/auth/AuthPage';
-import { countContractsNeedingAttention, CustomerTendersTab, type TenderView } from '@/features/dashboard/CustomerTendersTab';
+import { contractNotices, CustomerTendersTab, type TenderView } from '@/features/dashboard/CustomerTendersTab';
 import { FileUploadModal } from '@/features/files/FileUploadModal';
 import { AccountantUploadModal } from '@/features/files/AccountantUploadModal';
 import { MappingDrawer } from '@/features/files/MappingDrawer';
-import { AlertsDrawer, isContractPenalty } from '@/features/alerts/AlertsDrawer';
+import { AlertsDrawer, isContractPenalty, type WorkspaceNotice } from '@/features/alerts/AlertsDrawer';
 import { apiClient, clearSectionData } from '@/api/client';
 import { demoMode } from '@/api/mode';
 import { Modal } from '@/components/Modal';
 import type { CompanyModule } from '@/features/company/ClientRoot';
-import type { DriveSyncStatus } from '@/types';
+import type { Alert, DriveSyncStatus } from '@/types';
 import './workspace.css';
 
 const sections = [
@@ -43,6 +43,7 @@ const moduleIds: Record<Section, string> = {
   summary: 'overview', calendar: 'calendar', registry: 'contracts', engineers: 'engineer_documents',
   finance: 'finance', tasks: 'tasks', files: 'files', settings: 'settings',
 };
+const OverviewTaskModal = lazy(() => import('@/features/tasks/TaskForm').then(module => ({ default: module.NewTaskModal })));
 const QuickActions = lazy(() => import('@/components/QuickActions'));
 const loadSection = {
   calendar: () => import('@/features/dashboard/CalendarTab').then(module => ({ default: module.CalendarTab })),
@@ -110,12 +111,16 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
   const [syncMessage, setSyncMessage] = useState('');
   const [sync, setSync] = useState<DriveSyncStatus | null>(null);
   const [showAlerts, setShowAlerts] = useState<'all' | 'penalties' | null>(null);
-  const [alertCount, setAlertCount] = useState(0);
+  const [systemAlertCount, setSystemAlertCount] = useState(0);
+  const [noticeGroups, setNoticeGroups] = useState<Partial<Record<WorkspaceNotice['section'], WorkspaceNotice[]>>>({});
+  const [noticeTarget, setNoticeTarget] = useState<{ section: Section; record: string }>();
+  const [overviewTask, setOverviewTask] = useState(false);
+  const notices = Object.values(noticeGroups).flat().sort((a, b) => Number(Boolean(b.critical)) - Number(Boolean(a.critical)));
+  const alertCount = systemAlertCount + notices.length;
   const [penalties, setPenalties] = useState<number | null>(null);
   const [upload, setUpload] = useState<'file' | 'accounting' | null>(null);
   const [mapping, setMapping] = useState<{ id: string; name: string } | null>(null);
   const [version, setVersion] = useState(0);
-  const [attention, setAttention] = useState<Partial<Record<Section, number>>>({});
   const watchEngineers = !demoMode && isAllowed('engineers') && (user?.role === 'manager' || user?.role === 'admin');
   const watchContracts = isAllowed('registry');
   const watchTasks = isAllowed('tasks');
@@ -135,27 +140,42 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
 
   useEffect(() => {
     if (!isAuthenticated || !user) {
-      setAttention({});
+      setNoticeGroups({});
       return;
     }
     let active = true;
     const refresh = () => {
-      const update = (id: Section, count: number) => {
-        if (active) setAttention(previous => ({ ...previous, [id]: count }));
+      if (document.hidden) return;
+      const update = (id: WorkspaceNotice['section'], items: WorkspaceNotice[]) => {
+        if (active) setNoticeGroups(previous => ({ ...previous, [id]: items }));
       };
       if (watchEngineers) void Promise.all([
         apiClient.getEngineerDocuments(), import('@/features/dashboard/EngineerDocumentsTab'),
-      ]).then(([data, module]) => update('engineers', module.countPeopleWithDocumentAlerts(data.register))).catch(() => {});
+      ]).then(([data, module]) => update('engineers', module.documentNotices(data.register))).catch(() => {});
+      else update('engineers', []);
       if (watchContracts) void apiClient.getCustomerTenders()
-        .then(rows => update('registry', countContractsNeedingAttention(rows))).catch(() => {});
-      if (watchTasks) void apiClient.getTasks()
-        .then(rows => update('tasks', rows.filter(row => !row.synthetic && (row.status === 'overdue' ||
-          (row.status !== 'approved_closed' && row.days_remaining != null && row.days_remaining < 0))).length)).catch(() => {});
+        .then(rows => update('registry', contractNotices(rows))).catch(() => {});
+      else update('registry', []);
+      if (watchTasks) void apiClient.getTasks(undefined, { fresh: true, all: true })
+        .then(rows => update('tasks', rows.flatMap(row => {
+          if (row.synthetic) return [];
+          const overdue = row.status === 'overdue';
+          const upcoming = row.status !== 'approved_closed' && row.days_remaining != null && row.days_remaining <= 5;
+          const problems = [
+            overdue ? 'Просрочено' : upcoming ? row.days_remaining === 0 ? 'Срок сегодня' : `До срока: ${row.days_remaining} дн.` : '',
+            row.telegram_delivery_status === 'failed' ? 'Ошибка доставки в Telegram' : '',
+            row.sheet_delivery_status === 'failed' ? 'Ошибка записи в Google Таблицу' : '',
+          ].filter(Boolean);
+          return problems.length ? [{ id: `task:${row.id}`, record: row.id, section: 'tasks', title: row.task_title,
+            detail: problems.join(' · '), critical: overdue }] : [];
+        }))).catch(() => {});
+      else update('tasks', []);
     };
     refresh();
     const timer = window.setInterval(refresh, 60_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [isAuthenticated, user, activeView, version, watchEngineers, watchContracts, watchTasks]);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [isAuthenticated, user, showAlerts, version, watchEngineers, watchContracts, watchTasks]);
 
   useEffect(() => {
     if (!isAuthenticated || !user || manualSync || demoMode || companyBase) return;
@@ -186,12 +206,12 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
     apiClient.getAlerts().then(data => {
       const amounts = data.filter(isContractPenalty);
       if (active) {
-        setAlertCount(data.length);
+        setSystemAlertCount(data.length);
         setPenalties(amounts.length ? amounts.reduce((total, alert) => total + alert.calculated_financial_impact, 0) : null);
       }
     }).catch(() => {
       if (active) {
-        setAlertCount(0);
+        setSystemAlertCount(0);
         setPenalties(null);
       }
     });
@@ -226,8 +246,9 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
     };
   }, [sidebar]);
 
-  function navigate(next: Section) {
+  function navigate(next: Section, record?: string) {
     if (!isAllowed(next)) return;
+    setNoticeTarget(record ? { section: next, record } : undefined);
     if (companyBase) {
       void routerNavigate(linkTo(next));
     } else if (window.location.hash !== `#${next}`) {
@@ -236,6 +257,15 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
     }
     window.scrollTo(0, 0);
     setSidebar(false);
+  }
+
+  function openSystemAlert(alert: Alert) {
+    const section: Section = alert.entity_type === 'operational_tasks' ? 'tasks'
+      : alert.entity_type === 'tender_projects' ? 'registry'
+      : alert.entity_type === 'cashflow_operations' || alert.domain_category === 'cashflow_debt' ? 'finance'
+      : 'calendar';
+    setShowAlerts(null);
+    navigate(isAllowed(section) ? section : 'summary', section === 'tasks' || section === 'registry' ? alert.entity_id ?? undefined : undefined);
   }
 
   async function syncNow() {
@@ -279,16 +309,17 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
   const renderPageHeader: RenderWorkspaceHeader = (actions, toolbar, summary) =>
     <PageHeader title={section.label} icon={<section.icon size={15} />} description={section.description}
       summary={summary} count={toolbar?.count} controls={<>{toolbar?.search}{toolbar?.filters}{actions}</>}
-      updatedAt={toolbar?.updatedAt} onHome={goHome} />;
+      source={toolbar?.source ? { href: toolbar.source, label: toolbar.sourceLabel ?? "Открыть файл" } : undefined}
+      updatedAt={toolbar?.updatedAt ?? updatedAt} onHome={goHome} />;
 
   function renderSection() {
     switch (activeView) {
       case 'calendar': return <CalendarTab onHome={goHome} updatedAt={updatedAt} driveLink={sync?.root_folder_link}
         canReadContracts={isAllowed('registry')} canReadEngineers={watchEngineers}
         canReadTasks={isAllowed('tasks')} canReadFinance={isAllowed('finance')} canCreateTasks={canWrite('tasks')} />;
-      case 'engineers': return demoMode ? <p>Реестр доступен в рабочей организации.</p> : canEdit ? <EngineerDocumentsTab refreshAt={updatedAt} onHome={goHome} /> : <p>Раздел доступен руководителям организации.</p>;
+      case 'engineers': return demoMode ? <p>Реестр доступен в рабочей организации.</p> : canEdit ? <EngineerDocumentsTab refreshAt={updatedAt} onHome={goHome} noticeRecord={noticeTarget?.section === 'engineers' ? noticeTarget.record : undefined} /> : <p>Раздел доступен руководителям организации.</p>;
       case 'finance': return <FinanceTab onHome={goHome} />;
-      case 'tasks': return <TasksTab renderHeader={renderPageHeader} canEdit={companyBase ? canEdit : undefined} />;
+      case 'tasks': return <TasksTab renderHeader={renderPageHeader} canEdit={companyBase ? canEdit : undefined} noticeRecord={noticeTarget?.section === 'tasks' ? noticeTarget.record : undefined} />;
       case 'files': return <FilesTab showDrive={showDrive} driveLink={sync?.root_folder_link} updatedAt={updatedAt} onHome={goHome}
         onUpload={!companyBase && canManageFiles ? () => setUpload('file') : undefined}
         onFileSelect={canManageFiles ? (id, name) => setMapping({ id, name }) : undefined} />;
@@ -367,7 +398,7 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
           {sections.filter(group => group.items.some(item => isAllowed(item.id))).map(group => <div className="workspace-nav-group" key={group.title}>
             <p>{group.title}</p>
             {group.items.filter(item => isAllowed(item.id)).map(({ id, label, icon: Icon }) => {
-              const count = attention[id] ?? 0;
+              const count = (id === 'registry' || id === 'tasks' || id === 'engineers') ? noticeGroups[id]?.length ?? 0 : 0;
               const name = label;
               const description = count ? `Требуют внимания: ${count}` : undefined;
               return <a key={id} href={linkTo(id)} aria-label={name} aria-description={description}
@@ -382,11 +413,15 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
       </aside>
       <main className="workspace-main" data-view={view}>
         {!hasView ? <p>Раздел недоступен. Выберите доступный раздел в меню.</p> : customerView
-          ? <CustomerTendersTab key={version} updatedAt={updatedAt} view={activeView as TenderView}
+          ? <CustomerTendersTab key={version} updatedAt={updatedAt} view={activeView as TenderView} noticeRecord={noticeTarget?.section === 'registry' ? noticeTarget.record : undefined}
               onViewChange={next => { if (next !== 'sources') navigate(next); }} penalties={penalties}
               onOpenAlerts={() => setShowAlerts('penalties')} onOpenFinance={() => navigate('finance')} />
           : <div key={`${view}-${version}`} className="workspace-module workspace-reveal"><Suspense fallback={<DataLoading />}>{renderSection()}</Suspense></div>}
       </main>
+      {activeView === 'summary' && canWrite('tasks') && <button type="button" className="workspace-sheet-link workspace-create-task"
+        onClick={() => setOverviewTask(true)}><Plus size={18} />Создать поручение</button>}
+      {overviewTask && <Suspense fallback={null}><OverviewTaskModal onClose={() => setOverviewTask(false)}
+        onCreated={task => { setOverviewTask(false); setVersion(value => value + 1); navigate('tasks', task.id); }} /></Suspense>}
       <FileUploadModal isOpen={canManageFiles && upload === 'file'} onClose={() => setUpload(null)} onUploadComplete={data => { setUpload(null); if (data.status === 'awaiting_confirmation') setMapping({ id: data.file_id, name: data.original_name }); setVersion(value => value + 1); }} />
       <AccountantUploadModal isOpen={canManageFiles && upload === 'accounting'} onClose={() => setUpload(null)} onUploadSuccess={() => { setUpload(null); setVersion(value => value + 1); navigate('tasks'); }} />
       <MappingDrawer isOpen={canManageFiles && mapping !== null} onClose={() => { setMapping(null); setVersion(value => value + 1); }} fileId={mapping?.id ?? ''} fileName={mapping?.name ?? ''} />
@@ -400,7 +435,8 @@ export default function App({ allowedModules, companyBase, requestedModule }: Ap
           </div>
         </div>
       </Modal>}
-      <AlertsDrawer isOpen={showAlerts !== null} penaltiesOnly={showAlerts === 'penalties'} onClose={() => setShowAlerts(null)} />
+      <AlertsDrawer isOpen={showAlerts !== null} penaltiesOnly={showAlerts === 'penalties'} onClose={() => setShowAlerts(null)} notices={notices} onOpenAlert={openSystemAlert}
+        onOpenNotice={notice => { navigate(notice.section, notice.record); setShowAlerts(null); }} />
     </div>
   );
 }

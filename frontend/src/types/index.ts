@@ -259,6 +259,9 @@ export interface Project {
 export interface Alert {
   id: string;
   alert_type?: string;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  domain_category?: string | null;
   severity: 'CRITICAL' | 'WARNING' | 'INFO';
   title: string;
   description?: string;

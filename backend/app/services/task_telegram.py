@@ -5,6 +5,7 @@ import hashlib
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
+from html import escape
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -20,6 +21,7 @@ TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{32,64}")
 BOT_PATTERN = re.compile(r"[A-Za-z0-9_]{5,32}")
 PRIVATE_CHAT_MAX = (1 << 52) - 1
 TASKS_LIMIT = 12
+TASK_CARD_PAGE_SIZE = 6
 REMINDER_DAYS = 30
 
 
@@ -70,9 +72,11 @@ async def send_message(client: httpx.AsyncClient, chat_id: int, message: str) ->
             f"https://api.telegram.org/bot{token}/sendMessage",
             json={
                 "chat_id": chat_id,
-                "text": message[:4000],
+                "text": message,
+                "parse_mode": "HTML",
                 "link_preview_options": {"is_disabled": True},
-                "reply_markup": {"keyboard": [[{"text": "Мои поручения"}, {"text": "Ближайшие сроки"}]],
+                "reply_markup": {"keyboard": [[{"text": "Мои поручения"}, {"text": "Ближайшие сроки"}],
+                                              [{"text": "Info"}, {"text": "Таблица поручений"}]],
                                  "resize_keyboard": True},
             },
         )
@@ -162,10 +166,34 @@ async def _bind_chat(chat_id: int, token: str) -> str:
               AND t.staff_id=:staff AND d.kind='telegram'
               AND (d.status='waiting_link' OR (d.status='failed' AND d.last_error='bot_blocked'))
         """), params | {"staff": consumed})
-    return "Telegram подключён. Новые поручения будут приходить сюда. Для просмотра нажмите «Мои поручения»."
+    return "✅ <b>Telegram подключён</b>\n\nНовые поручения будут приходить сюда. Чтобы открыть список, нажмите «Мои поручения»."
 
 
-async def _task_list_reply(chat_id: int, command: str) -> str:
+def _sheet_link(company: UUID) -> str:
+    workbook = settings.TASK_SHEETS_SPREADSHEET_ID
+    if not workbook or company != settings.TASK_SHEETS_COMPANY_ID:
+        return ""
+    return f'<a href="https://docs.google.com/spreadsheets/d/{workbook}/edit">Открыть таблицу поручений</a>'
+
+
+async def _bot_info(chat_id: int, *, table_only: bool) -> str:
+    async with async_session_factory.begin() as db:
+        company = await db.scalar(text("SELECT public.task_telegram_chat_company(:chat)"), {"chat": chat_id})
+    if company is None:
+        return "Чтобы подключить уведомления, откройте персональную ссылку от руководителя."
+    link = _sheet_link(company)
+    if table_only:
+        return link or "Google Таблица для ваших поручений не подключена."
+    instructions = (
+        "ℹ️ <b>Как пользоваться ботом</b>\n\n"
+        "<b>Мои поручения</b> — все ваши поручения с комментариями и статусами.\n"
+        "<b>Ближайшие сроки</b> — до трёх невыполненных поручений, начиная с просроченных и ближайших дедлайнов.\n"
+        "<b>Таблица поручений</b> — откройте таблицу и выберите статус напротив своего поручения."
+    )
+    return instructions + ("\n\n" + link if link else "")
+
+
+async def _task_list_reply(chat_id: int, command: str, page: int = 1) -> str | list[str]:
     deadlines = command in {"/deadlines", "Ближайшие сроки"}
     async with async_session_factory.begin() as db:
         company = await db.scalar(text("SELECT public.task_telegram_chat_company(:chat)"), {"chat": chat_id})
@@ -173,30 +201,39 @@ async def _task_list_reply(chat_id: int, command: str) -> str:
             return "Чтобы подключить уведомления, откройте персональную ссылку от руководителя."
         await set_tenant_context(db, company)
         rows = (await db.execute(text("""
-            SELECT t.task_title,t.due_date
+            SELECT t.task_title,t.description,t.related_contract,t.due_date,t.priority,t.status,t.sheet_task_id
             FROM operational_tasks t JOIN task_staff s ON s.company_id=t.company_id AND s.id=t.staff_id
             WHERE t.company_id=:company AND s.telegram_chat_id=:chat AND s.active
-              AND t.deleted_at IS NULL AND t.status<>'completed'
-              AND (NOT :deadlines OR t.due_date<=:until)
-            ORDER BY t.due_date NULLS LAST,t.id LIMIT :limit
+              AND t.deleted_at IS NULL
+              AND (NOT :deadlines OR (t.status<>'completed' AND (t.due_date IS NOT NULL OR t.status='overdue')))
+            ORDER BY (t.status='completed'),
+                     CASE WHEN :deadlines AND (t.status='overdue' OR t.due_date<:today) THEN 0 ELSE 1 END,
+                     t.due_date NULLS LAST,
+                     CASE t.priority::text WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+                     t.id LIMIT :limit OFFSET :offset
         """), {
             "company": company, "chat": chat_id, "deadlines": deadlines,
-            "until": local_now().date() + timedelta(days=REMINDER_DAYS), "limit": TASKS_LIMIT + 1,
+            "today": local_now().date(),
+            "limit": 3 if deadlines else TASK_CARD_PAGE_SIZE + 1, "offset": 0 if deadlines else (page - 1) * TASK_CARD_PAGE_SIZE,
         })).mappings().all()
-    return format_task_list(rows, "Ближайшие сроки" if deadlines else "Мои поручения")
+    return format_task_cards(rows, deadlines=deadlines, page=page, sheet_link=_sheet_link(company))
 
 
-async def webhook_reply(update: dict) -> tuple[int, str] | None:
+async def webhook_reply(update: dict) -> tuple[int, str | list[str]] | None:
     private = extract_private_command(update)
     if private is None:
         return None
     chat_id, command = private
     if command.startswith("/start "):
         reply = await _bind_chat(chat_id, command.split(maxsplit=1)[1])
-    elif command in {"/start", "/help"}:
-        reply = "Откройте персональную ссылку от руководителя. После подключения нажмите «Мои поручения»."
+    elif command in {"Info", "/help", "/info", "Таблица поручений", "/sheet"}:
+        reply = await _bot_info(chat_id, table_only=command in {"Таблица поручений", "/sheet"})
+    elif command == "/start":
+        reply = "📋 <b>Поручения</b>\n\nОткройте персональную ссылку от руководителя. После подключения нажмите «Мои поручения»."
     elif command in {"/tasks", "Мои поручения", "/deadlines", "Ближайшие сроки"}:
         reply = await _task_list_reply(chat_id, command)
+    elif match := re.fullmatch(r"(/tasks) ([1-9][0-9]{0,5})", command):
+        reply = await _task_list_reply(chat_id, match[1], int(match[2]))
     else:
         return None
     return chat_id, reply
@@ -206,28 +243,98 @@ def local_now() -> datetime:
     return datetime.now(ZoneInfo(settings.TASK_AUTOMATION_TIMEZONE))
 
 
-def format_assignment(task) -> str:
-    fields = ["Новое поручение", task["task_title"]]
-    if task["description"]:
-        fields.append("Комментарий: " + task["description"][:2000])
+def _urgency(task, today: date) -> tuple[str, str]:
+    due = task["due_date"]
+    priority = task.get("priority")
+    if task.get("status") == "completed":
+        return "✅", "Выполнено"
+    if task.get("status") == "overdue" or (due and due < today):
+        return "🔴", "Просрочено"
+    if priority in ("urgent", "high") or due == today:
+        return "🔴", "Срочно"
+    if priority == "medium" or (due and due <= today + timedelta(days=5)):
+        return "🟡", "Обычный приоритет"
+    return "🟢", "Низкая срочность"
+
+
+def _display_text(value: str, limit: int) -> str:
+    return escape(value if len(value) <= limit else value[:limit - 1] + "…", quote=False)
+
+
+def _format_card(task, today: date, *, assignment: bool, sheet_link: str = "") -> str:
+    icon, urgency = _urgency(task, today)
+    due = task["due_date"]
+    heading = f"{icon} <b>{_display_text(task['task_title'], 500)}</b>"
+    blocks = [f"📋 <b>Новое поручение</b>", heading] if assignment else [heading]
+    date_label = f"<b>{due:%d.%m.%Y}</b>" if due else "без даты"
+    details = [f"📅 Срок: {date_label} · {urgency}"]
+    states = {"pending": "В работе", "in_progress": "В работе", "overdue": "Просрочено", "completed": "Выполнено"}
+    if not assignment and task.get("status") in states and task["status"] != "completed":
+        details.append(f"Статус: {'Просрочено' if due and due < today else states[task['status']]}")
     if task["related_contract"]:
-        fields.append("Контракт: " + task["related_contract"])
-    if task["due_date"]:
-        fields.append("Срок: " + task["due_date"].strftime("%d.%m.%Y"))
-    return "\n".join(fields)
+        details.append("📁 Объект / контракт: " + _display_text(task["related_contract"], 255))
+    blocks.append("\n".join(details))
+    if task["description"]:
+        blocks.append("Комментарий:\n" + escape(task["description"][:1250], quote=False))
+    if sheet_link and task.get("sheet_task_id"):
+        blocks.append("📄 " + sheet_link)
+    return "\n\n".join(blocks)
 
 
-def format_task_list(rows, title: str) -> str:
+def format_assignment(task, *, today: date | None = None, sheet_link: str = "") -> str:
+    return _format_card(task, today or local_now().date(), assignment=True, sheet_link=sheet_link)
+
+
+def _comment_continuations(task) -> list[str]:
+    description = task["description"] or ""
+    return [
+        f"💬 <b>{_display_text(task['task_title'], 150)}</b>\n\n" + escape(description[start:start + 1500], quote=False)
+        for start in range(1250, len(description), 1500)
+    ]
+
+
+def format_task_cards(rows, *, deadlines: bool, page: int, today: date | None = None, sheet_link: str = "") -> list[str]:
+    today = today or local_now().date()
+    title = "Ближайшие сроки" if deadlines else "Мои поручения"
+    command = "/deadlines" if deadlines else "/tasks"
+    intro = f"<b>{title}</b>"
+    if deadlines:
+        intro += "\nДо трёх невыполненных поручений с ближайшими сроками."
     if not rows:
-        return title + "\nОткрытых поручений нет."
-    lines = [title]
+        return [intro + ("\n\nОткрытых поручений нет." if page == 1 and deadlines else "\n\nПоручений нет." if page == 1 else f"\n\nЗдесь пока пусто. Вернуться {command}")]
+    cards = []
+    for row in rows[:3 if deadlines else TASK_CARD_PAGE_SIZE]:
+        cards.extend([_format_card(row, today, assignment=False, sheet_link=sheet_link), *_comment_continuations(row)])
+    cards[0] = intro + "\n\n" + cards[0]
+    navigation = []
+    if page > 1:
+        navigation.append(f"Назад: <code>{command} {page - 1}</code>")
+    if not deadlines and len(rows) > TASK_CARD_PAGE_SIZE:
+        navigation.append(f"Далее: <code>{command} {page + 1}</code>")
+    if navigation:
+        cards.append(f"Страница {page}\n" + "\n".join(navigation))
+    return cards
+
+
+async def send_reply(client, chat_id: int, reply: str | list[str], *, sender=send_message):
+    for message in ([reply] if isinstance(reply, str) else reply):
+        await sender(client, chat_id, message)
+
+
+def format_task_list(rows, title: str, *, today: date | None = None) -> str:
+    today = today or local_now().date()
+    heading = f"<b>{escape(title, quote=False)}</b>"
+    if not rows:
+        return heading + "\n\nОткрытых поручений нет."
+    blocks = [heading]
     for row in rows[:TASKS_LIMIT]:
-        due: date | None = row["due_date"]
-        label = f"{due:%d.%m.%Y} · " if due else ""
-        lines.append("• " + label + row["task_title"][:230])
+        icon, urgency = _urgency(row, today)
+        due = row["due_date"]
+        date_label = f"📅 {due:%d.%m.%Y}" if due else "Срок не указан"
+        blocks.append(f"{icon} <b>{_display_text(row['task_title'], 130)}</b>\n{date_label} · {urgency}")
     if len(rows) > TASKS_LIMIT:
-        lines.append("Показаны ближайшие поручения.")
-    return "\n".join(lines)
+        blocks.append("Показаны ближайшие поручения.")
+    return "\n\n".join(blocks)
 
 
 async def _deliver_one(client: httpx.AsyncClient, company: UUID) -> bool:
@@ -248,8 +355,8 @@ async def _deliver_one(client: httpx.AsyncClient, company: UUID) -> bool:
         if not staff:
             return False
         job = (await db.execute(text("""
-            SELECT d.id,d.attempts,t.task_title,t.description,t.related_contract,t.due_date,
-                   t.deleted_at,t.status AS task_status
+            SELECT d.id,d.attempts,t.task_title,t.description,t.related_contract,t.due_date,t.priority,
+                   t.deleted_at,t.status,t.sheet_task_id
             FROM task_delivery d JOIN operational_tasks t ON t.company_id=d.company_id AND t.id=d.task_id
             WHERE d.company_id=:company AND d.kind='telegram' AND d.status='pending'
               AND d.available_at<=now() AND t.staff_id=:staff
@@ -259,14 +366,14 @@ async def _deliver_one(client: httpx.AsyncClient, company: UUID) -> bool:
             return False
 
         status, error, attempts, delay = "sent", None, job["attempts"], 0
-        if not staff["active"] or job["deleted_at"] or job["task_status"] == "completed":
+        if not staff["active"] or job["deleted_at"] or job["status"] == "completed":
             status = "skipped"
         elif not staff["telegram_chat_id"]:
             status = "waiting_link"
         else:
             attempts += 1
             try:
-                await send_message(client, staff["telegram_chat_id"], format_assignment(job))
+                await send_message(client, staff["telegram_chat_id"], format_assignment(job, sheet_link=_sheet_link(company)))
             except DeliveryError as failure:
                 error = failure.code
                 status = "failed"
@@ -305,14 +412,14 @@ async def _digest_one(client: httpx.AsyncClient, company: UUID, today: date) -> 
         if seen is None:
             return True
         rows = (await db.execute(text("""
-            SELECT task_title,due_date FROM operational_tasks
+            SELECT task_title,due_date,priority,status FROM operational_tasks
             WHERE company_id=:company AND deleted_at IS NULL AND status<>'completed'
               AND ((staff_id=:staff AND due_date<=:until) OR due_date=:reminder)
             ORDER BY due_date,id LIMIT :limit
         """), params | {"until": today + timedelta(days=7), "reminder": today + timedelta(days=REMINDER_DAYS),
                          "limit": TASKS_LIMIT + 1})).mappings().all()
         try:
-            await send_message(client, staff["telegram_chat_id"], format_task_list(rows, "Утренняя сводка"))
+            await send_message(client, staff["telegram_chat_id"], format_task_list(rows, "Утренняя сводка", today=today))
         except DeliveryError as failure:
             # At most one digest attempt per local day, including an ambiguous delivery.
             logger.warning("Task digest delivery unsuccessful (%s)", failure.code)
@@ -379,6 +486,6 @@ async def run_task_telegram_polling() -> None:
                 offset = update["update_id"] + 1
                 if reply:
                     try:
-                        await send_message(client, *reply)
+                        await send_reply(client, *reply)
                     except DeliveryError as failure:
                         logger.warning("Task Telegram command reply unsuccessful (%s)", failure.code)

@@ -20,15 +20,13 @@ export interface PageHeaderProps {
 }
 
 export function PageHeader({
-  eyebrow = 'ENTERPRISE HUB', icon, title, description, count, summary,
+  title, count, summary,
   source, updatedAt, controls, onHome,
 }: PageHeaderProps) {
   return <header className="workspace-heading workspace-pagebar engineer-pagebar">
     <div className="engineer-title">
       <div>
-        <div className="workspace-eyebrow">{icon}{eyebrow}</div>
         <h1>{title}</h1>
-        {description && <p>{description}</p>}
       </div>
       <div className="workspace-pagebar-actions">
         {count !== undefined && <p className="workspace-result">Найдено: {count}</p>}
@@ -40,12 +38,12 @@ export function PageHeader({
     {(controls || source || updatedAt) && <div className="engineer-toolbar">
       {controls && <div className="workspace-pagebar-actions">{controls}</div>}
       <div className="engineer-source">
-        {source && /^https:\/\/(?:docs|drive)\.google\.com\//i.test(source.href) && <a className="workspace-sheet-link" href={source.href} target="_blank" rel="noopener noreferrer">
-          <ExternalLink size={15} /> {source.label}
-        </a>}
         {updatedAt && Number.isFinite(Date.parse(updatedAt)) && <div className="engineer-updated">
           <Clock3 size={15} /><span>Обновлено <time dateTime={updatedAt}>{updatedFormat.format(new Date(updatedAt))}</time></span>
         </div>}
+        {source && /^https:\/\/(?:docs|drive)\.google\.com\//i.test(source.href) && <a className="workspace-sheet-link" href={source.href} target="_blank" rel="noopener noreferrer">
+          <ExternalLink size={15} /> {source.label}
+        </a>}
       </div>
     </div>}
   </header>;

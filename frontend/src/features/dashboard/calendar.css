@@ -24,12 +24,6 @@
 .calendar-segment button[aria-pressed="true"] { color: var(--text-main); }
 .calendar-nav { display: flex; align-items: center; gap: 5px; }
 .calendar-nav strong { min-width: 154px; text-align: center; font-size: 13.5px; letter-spacing: -.01em; }
-.calendar-today {
-  min-height: 32px; padding: 0 10px; margin-left: 4px; border: 1px solid var(--card-border);
-  border-radius: 8px; background: var(--card-bg); color: var(--text-main);
-  font-size: 12px; font-weight: 600; cursor: pointer;
-}
-.calendar-today:hover { background: var(--card-subtle); }
 .calendar-scroll { overflow-x: auto; }
 .calendar-grid {
   display: grid; grid-template-columns: repeat(7, minmax(118px, 1fr)); min-width: 826px;
@@ -95,4 +89,45 @@
   border-color: var(--workspace-edge); background: var(--workspace-glass); color: var(--text-main);
   box-shadow: 0 1px 4px #0001;
 }
-.calendar-modal-list .workspace-sheet-link { margin-top: 2px; font-size: 11px; }
+.calendar-modal-list .workspace-sheet-link { margin-top: 2px; }
+
+.workspace-confirm-dialog .calendar-dialog h2 {
+  font-size: clamp(20px, 3.3vw, 29px);
+  font-weight: 800;
+  line-height: 1.17;
+  letter-spacing: -.025em;
+  color: var(--text-main);
+  text-transform: capitalize;
+}
+.calendar-dialog :is(.calendar-modal-tabs, .calendar-modal-list li, .workspace-modal-close, .task-date-trigger,
+                     input, textarea, .workspace-select-trigger, .task-form-presets button) {
+  background: var(--calendar-glass-surface);
+  border-color: var(--calendar-glass-edge);
+  box-shadow: inset 0 1px 0 #ffffff29;
+  transition: background-color .18s, border-color .18s, box-shadow .18s;
+}
+.calendar-dialog :is(input, textarea, .workspace-select-trigger, .task-date-trigger, .task-form-presets button):focus-visible {
+  border-color: var(--workspace-accent);
+  outline: 2px solid var(--workspace-accent);
+  outline-offset: 2px;
+}
+.calendar-dialog .calendar-modal-tabs { margin: 0 0 16px; padding: 4px; }
+.calendar-dialog .calendar-modal-tabs button { background: transparent; border-color: transparent; box-shadow: none; min-height: 36px; }
+.calendar-dialog .calendar-modal-tabs button:not([data-active]):hover { background: var(--calendar-glass-surface); border-color: var(--calendar-glass-edge); }
+.calendar-dialog .calendar-modal-tabs button[data-active],
+.workspace .calendar-dialog :is(.task-form-actions, .calendar-modal-side) .workspace-sheet-link {
+  background: var(--workspace-accent);
+  border-color: transparent;
+  color: #fff;
+}
+.calendar-dialog .task-date-popover {
+  background: color-mix(in srgb, var(--card-bg) 87%, transparent);
+  border-color: var(--calendar-glass-edge);
+  backdrop-filter: blur(20px);
+}
+
+.calendar-weekday {
+  background: var(--workspace-accent);
+  color: #fff;
+  border-color: var(--workspace-accent);
+}

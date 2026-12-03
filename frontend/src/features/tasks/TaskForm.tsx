@@ -1,6 +1,8 @@
+import { Modal } from '@/components/Modal';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiClient } from '@/api/client';
 import { Select } from '@/components/Select';
+import { DatePicker } from '@/components/DatePicker';
 import { useAuth } from '@/context/AuthContext';
 import type { TaskItem, TaskStaff } from '@/types';
 import { ENTERPRISE_ROLES } from '@/types/roles';
@@ -10,10 +12,10 @@ const dateFormat = new Intl.DateTimeFormat('sv-SE', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Samara',
 });
 const presets = [
-  { days: 0, label: 'Экстренно' },
-  { days: 3, label: 'Умеренно' },
-  { days: 7, label: 'Несрочно' },
-];
+  { days: 0, label: 'Экстренно', priority: 'urgent' },
+  { days: 3, label: 'Умеренно', priority: 'medium' },
+  { days: 7, label: 'Несрочно', priority: 'low' },
+] as const;
 
 export function taskToday() {
   return dateFormat.format(new Date());
@@ -37,6 +39,7 @@ export function TaskForm({ initialDate, onCreated, onPendingChange }: {
   const [assignee, setAssignee] = useState('');
   const [due, setDue] = useState(initialDate ?? taskToday);
   const [preset, setPreset] = useState<number | null>(null);
+  const [priority, setPriority] = useState<TaskItem['priority']>('medium');
   const [role, setRole] = useState('manager');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -91,6 +94,7 @@ export function TaskForm({ initialDate, onCreated, onPendingChange }: {
         responsible_person: selectedStaff?.name ?? assignee,
         responsible_role: staff === null ? role : selectedStaff?.role || undefined,
         due_date: due,
+        priority,
         estimated_penalty_amount: String(fields.get('penalty') ?? '') || undefined,
       });
       onCreated(task);
@@ -104,12 +108,12 @@ export function TaskForm({ initialDate, onCreated, onPendingChange }: {
 
   return <form className="task-form" onSubmit={submit}>
     <label>Поручение<textarea name="title" placeholder="Что нужно сделать" rows={3} maxLength={500} required /></label>
-    <label>Ответственный<select aria-label="Ответственный" required disabled={staff === undefined}
-      value={assignee} onChange={event => setAssignee(event.target.value)}>
-      <option value="">{staff === undefined && !directoryError ? 'Загрузка…' : 'Выберите сотрудника'}</option>
-      {staff === null ? people.map(person => <option key={person} value={person}>{person}</option>)
-        : staff?.map(person => <option key={person.id} value={person.id}>{person.name} · {person.code}</option>)}
-    </select></label>
+    <div className="task-form-field"><span className="task-form-label">Ответственный</span>
+      <Select ariaLabel="Ответственный" className="w-full" disabled={staff === undefined} value={assignee} onChange={setAssignee}
+        placeholder={staff === undefined && !directoryError ? 'Загрузка…' : 'Выберите сотрудника'}
+        options={staff === null ? people.map(person => ({ value: person, label: person }))
+          : (staff ?? []).map(person => ({ value: person.id, label: `${person.name} · ${person.code}` }))} />
+    </div>
     {staff?.length === 0 && <p className="workspace-warning" role="status">Добавьте сотрудников в настройках.</p>}
     {selectedStaff && !selectedStaff.telegram_connected &&
       <p className="text-xs text-[var(--text-sub)]" role="status">Сотрудник ещё не подключил Telegram.</p>}
@@ -120,11 +124,24 @@ export function TaskForm({ initialDate, onCreated, onPendingChange }: {
     <fieldset className="task-form-deadline">
       <legend>Срок исполнения</legend>
       <div className="task-form-presets">
-        {presets.map(({ days, label }) => <button key={days} type="button" aria-pressed={preset === days}
-          title={days === 0 ? 'Сегодня' : `Через ${days} дн.`} onClick={() => { setPreset(days); setDue(presetDate(days)); }}>{label}</button>)}
+        {presets.map(({ days, label, priority }) => <button key={days} type="button" aria-pressed={preset === days}
+          title={days === 0 ? 'Сегодня' : `Через ${days} дн.`} onClick={() => {
+            setPreset(days);
+            setDue(presetDate(days));
+            setPriority(priority);
+          }}>{label}</button>)}
       </div>
-      <label>Дата вручную<input type="date" required value={due} onChange={event => { setPreset(null); setDue(event.target.value); }} /></label>
+      <DatePicker value={due} onChange={date => { setPreset(null); setDue(date); }} />
     </fieldset>
+    <div className="task-form-field"><span className="task-form-label">Приоритет</span>
+      <Select className="w-full" ariaLabel="Приоритет" value={priority} onChange={value => {
+        setPreset(null);
+        setPriority(value as TaskItem['priority']);
+      }} options={[
+        { value: 'urgent', label: 'Срочный' }, { value: 'high', label: 'Высокий' },
+        { value: 'medium', label: 'Обычный' }, { value: 'low', label: 'Низкий' },
+      ]} />
+    </div>
     <label>Объект или номер контракта<input name="contract" maxLength={255} /></label>
     <div className="task-form-extra">
       {staff === null && <div><span className="task-form-label">Роль исполнителя</span><Select ariaLabel="Роль исполнителя" className="w-full" value={role}
@@ -132,8 +149,15 @@ export function TaskForm({ initialDate, onCreated, onPendingChange }: {
       <label>Оценка штрафа, ₽<input name="penalty" type="number" min="0" max="9999999999999.99" step="0.01" /></label>
     </div>
     {error && <p className="workspace-warning" role="alert">{error}</p>}
-    <div className="task-form-actions"><button type="submit" className="workspace-catalog-button" disabled={pending || staff === undefined || staff?.length === 0}>
+    <div className="task-form-actions"><button type="submit" className="workspace-sheet-link" disabled={pending || staff === undefined || staff?.length === 0}>
       {pending ? 'Сохраняем…' : 'Создать поручение'}
     </button></div>
   </form>;
+}
+
+export function NewTaskModal({ onClose, onCreated }: { onClose: () => void; onCreated: (task: TaskItem) => void }) {
+  const [pending, setPending] = useState(false);
+  return <Modal isOpen title="Новое поручение" size="lg" className="task-form-glass" onClose={() => { if (!pending) onClose(); }}>
+    <TaskForm onCreated={onCreated} onPendingChange={setPending} />
+  </Modal>;
 }

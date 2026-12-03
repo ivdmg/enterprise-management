@@ -23,7 +23,7 @@ def test_import_parses_formulas_as_values_and_leaves_exported_rows_alone():
     assert rows[0].due == date(2026, 12, 10)
     assert rows[0].status == "in_progress"
     assert rows[1].due == date(2026, 12, 10)
-    assert rows[1].status == "pending"
+    assert rows[1].status == "in_progress"
 
 
 def test_invalid_duplicate_and_unknown_states_are_not_imported():

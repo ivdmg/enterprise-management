@@ -1,3 +1,4 @@
+import { FormSelect } from '@/components/FormSelect';
 import { useEffect, useState, type FormEvent } from 'react';
 import { companyRequest } from '@/api/companySession';
 
@@ -67,10 +68,10 @@ export function CompanyAudit({ base }: { base: string }) {
       <a className="underline" href={base}>Вернуться в кабинет</a>
       <h1 className="text-xl font-semibold">Журнал действий</h1>
       <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
-        <label className="grid gap-1">Действие <select className="rounded border p-1" name="action">
+        <label className="grid gap-1">Действие <FormSelect className="rounded border p-1" name="action">
           <option value="">Все</option>
           {Object.entries(actionLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select></label>
+        </FormSelect></label>
         <label className="grid gap-1">Тип объекта <input className="rounded border p-1" name="entity_type" /></label>
         <label className="grid gap-1">С <input className="rounded border p-1" type="datetime-local" name="from" /></label>
         <label className="grid gap-1">По <input className="rounded border p-1" type="datetime-local" name="to" /></label>

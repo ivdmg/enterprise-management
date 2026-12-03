@@ -85,11 +85,39 @@ async def test_outgoing_outcomes_are_classified(monkeypatch, status, data, failu
 
 def test_assignment_shows_due_date_and_comment():
     message = telegram.format_assignment({
-        "task_title": "Проверить срок", "description": "Согласовать", "related_contract": "1",
-        "due_date": date(2026, 12, 4),
-    })
-    assert "Комментарий: Согласовать" in message
-    assert "Срок: 04.12.2026" in message
+        "task_title": "Проверить <срок>", "description": "Согласовать & отправить", "related_contract": "1",
+        "due_date": date(2026, 12, 4), "priority": "high",
+    }, today=date(2026, 12, 3))
+    assert message.startswith("📋 <b>Новое поручение</b>\n\n🔴 ")
+    assert "<b>Проверить &lt;срок&gt;</b>" in message
+    assert "\n\nКомментарий:\nСогласовать &amp; отправить" in message
+    assert "Срок: <b>04.12.2026</b>" in message
+
+
+def test_task_list_formats_priorities_and_optional_deadlines():
+    message = telegram.format_task_list([
+        {"task_title": "Смета", "priority": "medium", "due_date": date(2026, 12, 14)},
+        {"task_title": "Архив", "priority": "low", "due_date": None},
+    ], "Мои поручения", today=date(2026, 12, 3))
+    assert "🟡 <b>Смета</b>\n📅 14.12.2026" in message
+    assert "🟢 <b>Архив</b>\nСрок не указан" in message
+
+
+def test_full_cards_preserve_comment_and_offer_the_next_page():
+    row = {
+        "task_title": "Договор", "priority": "low", "due_date": date(2026, 12, 4),
+        "status": "in_progress", "description": "🙂" * 2500 + "<конец>", "related_contract": "А & Б",
+    }
+    messages = telegram.format_task_cards([row] * 7, deadlines=False, page=1, today=date(2026, 12, 3))
+    assert "Мои поручения" in messages[0]
+    assert "Статус: В работе" in messages[0]
+    assert "А &amp; Б" in messages[0]
+    assert sum(message.count("🙂") for message in messages) == 2500 * 6
+    assert "&lt;конец&gt;" in messages[1]
+    assert "/tasks 2" in messages[-1]
+    nearest = telegram.format_task_cards([row] * 7, deadlines=True, page=1, today=date(2026, 12, 3))
+    assert nearest[0].startswith("<b>Ближайшие сроки</b>")
+    assert sum(message.count("🙂") for message in nearest) == 2500 * 3
 
 
 @pytest.mark.asyncio

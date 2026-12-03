@@ -29,7 +29,7 @@ def read_catalog():
         while True:
             page = execute_with_backoff(lambda: client._service.files().list(
                 q=f"'{folder_id}' in parents and trashed = false",
-                fields="nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime,owners(displayName))",
+                fields="nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime,owners(displayName),lastModifyingUser(displayName))",
                 pageSize=100, pageToken=page_token,
                 supportsAllDrives=True, includeItemsFromAllDrives=True,
             ).execute())
@@ -64,6 +64,7 @@ def read_catalog():
                 "id": file_id, "name": item["name"], "url": url,
                 "active_source": source_kind is not None,
                 "source_kind": source_kind,
+                "modified_by": (item.get("lastModifyingUser") or {}).get("displayName"),
                 "size_bytes": int(item["size"]) if item.get("size") is not None else None,
                 "created_at": item.get("createdTime"),
                 "modified_at": item.get("modifiedTime"),
@@ -86,10 +87,17 @@ async def get_catalog(response: Response, user: User = Depends(get_current_activ
     try:
         nodes = await asyncio.to_thread(read_catalog)
         register = await db.scalar(select(Company.engineer_documents).where(Company.id == user.company_id))
-        for node in nodes:
-            if (node["source_kind"] == "engineers" and register
-                    and register.get("source_url") == node["url"]):
-                node["processed_at"] = register.get("synced_at")
+        def mark_sources(entries):
+            for node in entries:
+                if node["children"] is not None:
+                    mark_sources(node["children"])
+                elif (user.company_id == settings.TASK_SHEETS_COMPANY_ID
+                      and node["id"] == settings.TASK_SHEETS_SPREADSHEET_ID):
+                    node.update(active_source=True, source_kind="tasks")
+                elif node["source_kind"] == "engineers" and register and register.get("source_url") == node["url"]:
+                    node["processed_at"] = register.get("synced_at")
+
+        mark_sources(nodes)
         return ResponseEnvelope.ok(nodes)
     except Exception as exc:
         raise HTTPException(502, "Не удалось прочитать каталог Google Диска") from exc

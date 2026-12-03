@@ -45,3 +45,19 @@
   font-variant-numeric: tabular-nums;
 }
 .workspace-filter-count[data-tone="overdue"] { background: #881229; color: #fff; }
+
+.workspace-records > .workspace-record { border: 0; }
+.workspace-records [data-contract-severity="soon"] {
+  background: color-mix(in srgb, #facc15 22%, var(--card-bg));
+}
+.workspace-record .workspace-badge:is(.critical, .overdue, .soon, .review) {
+  display: inline-flex; align-items: center; gap: 6px; border: 0;
+  font-size: 13px; font-weight: 750; padding: 6px 10px;
+}
+.workspace .workspace-record .workspace-badge:is(.critical, .overdue) {
+  --workspace-status-bg: #a51431;
+  --workspace-status-fg: #fff;
+  background: var(--workspace-status-bg);
+  color: var(--workspace-status-fg);
+}
+.workspace-record .workspace-badge:is(.soon, .review) { background: #facc15; color: #382400; }

@@ -124,8 +124,8 @@ export function Select({
   };
 
   const sizeClasses = {
-    sm: 'px-2.5 py-1.5 text-xs min-h-[34px] rounded-lg',
-    md: 'px-3 py-2 text-xs sm:text-sm min-h-[38px] rounded-lg',
+    sm: 'pl-2.5 pr-3 py-1.5 text-xs min-h-[34px] rounded-lg',
+    md: 'pl-3 pr-4 py-2 text-xs sm:text-sm min-h-[38px] rounded-lg',
   };
 
   return (
@@ -144,7 +144,7 @@ export function Select({
         aria-expanded={isOpen}
         aria-label={ariaLabel ? `${ariaLabel}: ${selected?.label ?? placeholder}${badges.length ? `, требуют внимания: ${badges.map(badge => badge.count).join(' и ')}` : ''}` : undefined}
         aria-controls={isOpen ? `${selectId}-options` : undefined}
-        className={`w-full flex items-center justify-between gap-2 border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--text-main)] hover:bg-[var(--card-subtle)] hover:border-[var(--card-subtle-border)] transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--card-border)] shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+        className={`workspace-select-trigger w-full flex items-center justify-between gap-2 border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--text-main)] hover:bg-[var(--card-subtle)] hover:border-[var(--card-subtle-border)] transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--card-border)] shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
           sizeClasses[size]
         }`}
       >
@@ -196,9 +196,9 @@ export function Select({
                     : 'text-[var(--text-sub)] hover:text-[var(--text-main)]'
                 }`}
               >
-                <div className="flex items-center gap-2 truncate">
+                <div className="flex min-w-0 items-center gap-2">
                   {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />}
-                  <span className="truncate">{option.label}</span>
+                  <span className="whitespace-normal break-words min-w-0">{option.label}</span>
                   {option.badge && renderBadge(option.badge)}
                 </div>
                 {isSelected && (

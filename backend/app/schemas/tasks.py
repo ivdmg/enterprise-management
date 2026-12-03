@@ -49,6 +49,7 @@ class CreateTaskRequest(BaseModel):
     responsible_person: Optional[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]] = None
     responsible_role: Optional[str] = Field(None, max_length=100)
     due_date: date
+    priority: TaskPriority = TaskPriority.MEDIUM
     estimated_penalty_amount: Decimal = Field(Decimal("0.00"), ge=0, max_digits=15, decimal_places=2)
 
 

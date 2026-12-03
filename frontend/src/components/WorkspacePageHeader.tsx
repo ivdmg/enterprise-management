@@ -15,7 +15,7 @@ const updatedFormat = new Intl.DateTimeFormat('ru-RU', {
   day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Samara',
 });
 
-export function WorkspacePageHeader({ title, icon, description, summary, actions, toolbar, onHome }: {
+export function WorkspacePageHeader({ title, summary, actions, toolbar, onHome }: {
   title: string;
   icon?: ReactNode;
   description?: string;
@@ -28,9 +28,7 @@ export function WorkspacePageHeader({ title, icon, description, summary, actions
   return <header className="workspace-heading workspace-pagebar workspace-section-header">
     <div className="workspace-section-intro">
       <div>
-        <div className="workspace-eyebrow">{icon} ENTERPRISE HUB</div>
         <h1>{title}</h1>
-        {description && <p>{description}</p>}
       </div>
       {(summary || count !== undefined) && <div className="workspace-section-summary">
         {count !== undefined && <span className="engineer-updated">Найдено: {count}</span>}
@@ -40,9 +38,9 @@ export function WorkspacePageHeader({ title, icon, description, summary, actions
     </div>
     <div className="workspace-section-toolbar">
       <div className="engineer-source">
-        {source && /^https:\/\/(?:docs|drive)\.google\.com\//i.test(source) && <a className="workspace-sheet-link" href={source} target="_blank" rel="noopener noreferrer"><FileSpreadsheet size={16} aria-hidden="true" /> {sourceLabel ?? 'Открыть таблицу'}</a>}
         {updatedAt && Number.isFinite(Date.parse(updatedAt)) && <div className="engineer-updated"><Clock3 size={15} /><span>Обновлено <time dateTime={updatedAt}>{updatedFormat.format(new Date(updatedAt))}</time></span></div>}
         {actions}
+        {source && /^https:\/\/(?:docs|drive)\.google\.com\//i.test(source) && <a className="workspace-sheet-link" href={source} target="_blank" rel="noopener noreferrer"><FileSpreadsheet size={16} aria-hidden="true" /> {sourceLabel ?? 'Открыть таблицу'}</a>}
       </div>
       <div className="workspace-section-controls">
         {filters && <div className="workspace-section-filters">{filters}</div>}

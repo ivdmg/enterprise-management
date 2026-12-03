@@ -10,10 +10,11 @@ export interface DriveNode {
   name: string;
   url: string;
   active_source: boolean;
-  source_kind?: 'tenders' | 'engineers' | 'dispatch' | null;
+  source_kind?: 'tenders' | 'engineers' | 'dispatch' | 'tasks' | null;
   size_bytes: number | null;
   created_at: string | null;
   modified_at?: string | null;
+  modified_by?: string | null;
   processed_at?: string | null;
   owner: string | null;
   children: DriveNode[] | null;
@@ -40,11 +41,6 @@ export function useDriveCatalog(enabled: boolean) {
   return { nodes, error };
 }
 
-const importStatuses: Record<string, string> = {
-  processed: 'Обработан', error: 'Ошибка импорта', failed: 'Ошибка импорта',
-  awaiting_confirmation: 'Ожидает подтверждения', processing: 'Обработка', uploaded: 'Загружен',
-};
-
 export function FileRow({ node, file, onFileSelect }: {
   node?: DriveNode; file?: FileListItem;
   onFileSelect?: (id: string, name: string) => void;
@@ -53,27 +49,23 @@ export function FileRow({ node, file, onFileSelect }: {
   const size = node?.size_bytes ?? file?.file_size_bytes;
   const name = node?.name ?? file?.original_name;
   const link = node?.url ?? file?.google_drive_link;
-  const status = file && importStatuses[file.status];
 
-  return <details>
-    <summary className="drive-tree-toggle"><ChevronRight size={15} aria-hidden="true" /><File size={17} aria-hidden="true" /><strong>{name}</strong></summary>
-    <div className="workspace-catalog-file">
-    <div className="workspace-catalog-meta">
-      <span>{file?.uploaded_by ? 'Загрузил · ' + file.uploaded_by : node?.owner ? 'Владелец · ' + node.owner : 'Загрузивший не указан'}</span>
-      <span>{date ? (node?.modified_at ? 'Изменён на Диске · ' : '') + formatDate(date) : 'Дата недоступна'}</span>
+  return <div className="drive-file-row">
+    <div className="drive-file-title"><File size={17} aria-hidden="true" />
+      {link ? <a href={link} target="_blank" rel="noreferrer" title="Открыть на Google Диске">{name} <ExternalLink size={13} aria-hidden="true" /></a>
+        : <strong>{name}</strong>}
+    </div>
+    <div className="drive-file-meta">
+      {date && <time dateTime={date}>{formatDate(date)}</time>}
       {size != null && <span>{formatFileSize(size)}</span>}
     </div>
     <div className="workspace-catalog-actions">
-      {node && (node.active_source ? <Badge variant="success">{node.source_kind === 'dispatch' ? 'Подключён к диспетчерской' : 'Подключён к импорту'}</Badge> :
-        <Badge variant="warning">Парсер не подключён</Badge>)}
-      {status && (!node || node.active_source) && <Badge variant={file.status === 'processed' ? 'success' : 'neutral'}>{status}</Badge>}
-      {node?.source_kind === 'engineers' && !status && node.processed_at &&
-        <Badge variant="success">Обработан</Badge>}
+      {node && <Badge variant={node.active_source ? 'success' : 'neutral'}>
+        {node.active_source ? 'Подключён к проекту' : 'Не подключён к проекту'}
+      </Badge>}
       {file?.status === 'awaiting_confirmation' && onFileSelect && <button type="button" className="workspace-link" onClick={() => onFileSelect(file.id, file.original_name)}>Настроить импорт</button>}
-      {link && <a className="workspace-link" href={link} target="_blank" rel="noreferrer">Открыть на Google Диске <ExternalLink size={14} /></a>}
     </div>
-    </div>
-  </details>;
+  </div>;
 }
 
 export function DriveTree({ nodes, files, onFileSelect, searching }: {
